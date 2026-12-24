@@ -8,7 +8,7 @@ import type { Statement } from "../privacy/statement-file.ts";
 export function nothingFound(s: Statement, f: Findings): { title: string; instead: string } | undefined {
   if (f.lots.length) return undefined;
   if (f.others && !f.accounts)
-    return { title: "This account has a tax return of its own", instead: "It belongs to a child, a charity or a trust, and losses there cannot cancel tax for the rest of the household." };
+    return { title: "This account has a tax return of its own", instead: "It belongs to a child, a charity or a trust, and losses there cannot cancel tax on anyone else's return." };
   if (f.accounts && f.accounts === f.retirement)
     return {
       title: "Only accounts where sales are not taxed",
@@ -28,9 +28,12 @@ export function nothingFound(s: Statement, f: Findings): { title: string; instea
 /** One line for each thing worth knowing about how a file was read. */
 export function readingNotes(s: Statement, f: Findings): { about: string; text: string }[] {
   const skipped = [...s.skipped].map(([what, n]) => `${inWords(n)} ${n === 1 ? what : what.replace(/^\w+/, "$&s")}`);
+  /** Holdings in retirement accounts need no cost, but without a value they add nothing. */
+  const unpriced = s.holdings.filter((h) => s.accounts[h.account].kind === "retirement" && h.worth === null).length;
   const left = [
     f.others ? `${plural(f.others, "account")} with a tax return of ${f.others === 1 ? "its" : "their"} own, as a child's or a charity's` : "",
     f.incomplete ? `${plural(f.incomplete, "holding")} without a cost or a value` : "",
+    unpriced ? `${plural(unpriced, "retirement holding")} without a value` : "",
     ...skipped,
     s.unread ? `${plural(s.unread, "file")} with no table of investments` : "",
   ].filter(Boolean);
@@ -51,5 +54,5 @@ export function readingNotes(s: Statement, f: Findings): { about: string; text: 
 /** What a file cannot show about blocked losses, however well it was read. */
 export function unseen(s: Statement, cash: number): string {
   const options = s.skipped.has("option") ? "An option to buy the same stock can block a loss too, and the options in the file were not looked at. " : "";
-  return `${options}No file shows purchases still to come, such as reinvested dividends, or an account that is missing from it, such as a husband's or a wife's. Nor does it say what was a gift, and for a gift the loss can be smaller than shown.${cash < 0 ? ` The account owes ${dollars(-cash)}.` : ""}`;
+  return `${options}No file shows purchases still to come, such as reinvested dividends, or an account that is missing from it, such as a spouse's. Nor does it say what was a gift, and for a gift the loss can be smaller than shown.${cash < 0 ? ` The account owes ${dollars(-cash)}.` : ""}`;
 }

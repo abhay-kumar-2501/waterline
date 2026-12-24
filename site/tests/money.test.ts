@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { CASH, CASH_RATE, CASH_SINCE, HOLDINGS, LOTS, wealth, YEAR } from "../app/data/example.ts";
-import { FAMILIES, households } from "../app/data/samples.ts";
+import { CLIENTS, households } from "../app/data/samples.ts";
 import { idleCash, stateTaxToSwitch, yearAhead } from "../app/engine/cash.ts";
 import { mulDiv } from "../app/engine/exact.ts";
 import { compare, companyName, companyOf, FUNDS, lookThrough, WHOLE } from "../app/engine/funds.ts";
 import { byTerm, sell } from "../app/engine/lots.ts";
 import { DATES, DAYS, priceToday, TICKERS, TODAY, worthOn } from "../app/engine/market.ts";
-import { BILLS_EACH, enough, savedBy, scan } from "../app/engine/scan.ts";
+import { BILLS_EACH, enough, scan } from "../app/engine/scan.ts";
 import { gain, largest } from "../app/engine/story.ts";
 import { taxReturn } from "../app/engine/tax.ts";
 import { numberIn } from "../app/format.ts";
@@ -88,12 +88,12 @@ describe("looking inside funds", () => {
 
 const sum = (all: readonly number[]) => all.reduce((a, b) => a + b, 0);
 
-describe("150 families", () => {
+describe("150 sample clients", () => {
   const all = households();
   const { findings, purchases } = scan(all);
-  it("are the same every time, with one we know", () => {
-    expect(all).toHaveLength(FAMILIES);
-    expect(new Set(all.map((h) => h.code)).size).toBe(FAMILIES);
+  it("are the same every time, with the example among them", () => {
+    expect(all).toHaveLength(CLIENTS);
+    expect(new Set(all.map((h) => h.code)).size).toBe(CLIENTS);
     expect(households()).toEqual(all);
     const known = findings.filter((f) => f.household.known);
     expect(known.map((f) => [f.saved, f.interest, f.kept, f.gain, f.sales.length])).toEqual([[12_834_28, 5_754_37, 4_154_65, 16_988_93, 10]]);
@@ -130,7 +130,8 @@ describe("150 families", () => {
       expect(f.kept).toBeLessThanOrEqual(f.interest);
       expect(f.saved).toBeGreaterThanOrEqual(0);
       expect(f.saved).toBeLessThanOrEqual(f.before.total);
-      if (f.free) expect(savedBy(f, -f.free)).toBe(0);
+      const { year } = f.household;
+      expect(taxReturn({ ...year, long: year.long + f.free }).total).toBe(f.before.total);
     }
   });
 });
