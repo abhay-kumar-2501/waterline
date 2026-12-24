@@ -7,6 +7,7 @@
  *     node checks/plans.ts clients [how many] [seed] [bounds]    sample clients of the tool, with random goals, limits and incomes
  *     node checks/plans.ts files [how many] [seed] [bounds]      the same for made-up brokerage files
  *     node checks/plans.ts profits [how many] [seed] [bounds]    the example after any mix of profits, losses and losses carried in
+ *     node checks/plans.ts small [how many] [seed]               one to three purchases, against every plan that a brute force finds
  *     node checks/plans.ts odd                                   portfolios at the edge: one share, five million, no tax allowed
  *
  * The last number says how many of those plans get a bound, 12 if it is left out. A plan that shows a problem can be made again from its
@@ -27,10 +28,10 @@ import { LIMITS, lookUp } from "../app/engine/library.ts";
 import { findPlan, planFrom, type Plan, type PlanInput } from "../app/engine/plan.ts";
 import { openingPlan } from "../app/engine/story.ts";
 import { generator } from "../app/random.ts";
-import { anyFile, anyProfits, fileCase, oddCases, sampleCase } from "./clients.ts";
+import { anyFile, anyProfits, fileCase, oddCases, sampleCase, smallCase } from "./clients.ts";
 
 const [mode, ...rest] = process.argv.slice(2);
-const named = mode === "library" || mode === "clients" || mode === "files" || mode === "profits" || mode === "odd";
+const named = mode === "library" || mode === "clients" || mode === "files" || mode === "profits" || mode === "small" || mode === "odd";
 const [count = mode === "library" ? 40 : 24, seed = 20260930, bounded = 12] = (named ? rest : process.argv.slice(2)).map(Number);
 const { whole, pick, chance } = generator(seed);
 const dollars = (from: number, to: number, step: number) => whole(from / step, to / step) * step * 100;
@@ -47,6 +48,7 @@ function settings(): PlanInput {
 const exported = (input: PlanInput, plan: Plan, about = "example", purchases: readonly { ticker: string; bought: number; shares: number; cost: number }[] = input.lots) => ({
   ...input,
   about,
+  small: mode === "small",
   from: iso(input.from),
   lots: input.lots.map((l) => ({ ...l, bought: iso(l.bought) })),
   recent: input.recent.map((p) => ({ ...p, day: iso(p.day) })),
@@ -96,6 +98,10 @@ if (mode === "library") {
         solve(planFor({ finish: dice.whole(2026, 2031), limit: dice.whole(0, 60) * 1_000_00, lastWages: dice.whole(2026, 2031), pension: PENSION }, anyProfits(dice)), `the example, number ${i} of seed ${seed}`);
         continue;
       }
+      if (mode === "small") {
+        solve(smallCase(dice), `small, number ${i} of seed ${seed}`);
+        continue;
+      }
       const { input, client, about } = odd[i] ?? (mode === "clients" ? sampleCase(seed + i, dice) : fileCase(anyFile(dice), dice));
       const shares = (n: number) => Math.round(n / 1000);
       solve(input, odd.length ? about : `${about}, number ${i} of seed ${seed}`, client.from === "example" ? undefined : client.lots.map((l) => ({ ...l, shares: shares(l.shares) })).filter((l) => l.shares > 0));
@@ -106,6 +112,6 @@ if (mode === "library") {
 
 const file = join(mkdtempSync(join(tmpdir(), "waterline-")), "plans.json");
 writeFileSync(file, JSON.stringify({ prices: market.prices, cases }));
-const bounds = mode === "library" ? [String(count)] : named && mode !== "odd" ? [String(bounded)] : [];
+const bounds = mode === "library" ? [String(count)] : named && mode !== "odd" && mode !== "small" ? [String(bounded)] : [];
 const { status } = spawnSync(process.env.PYTHON ?? "python3", [join(import.meta.dirname, "plans.py"), file, ...bounds], { stdio: "inherit" });
 process.exitCode = failed ? 1 : (status ?? 1);

@@ -153,13 +153,15 @@ export const isDone = (y?: PlanYear): boolean => y !== undefined && y.placed > 0
 /** The tax year of the first trades. Prices from a weekend at the end of December can only be traded on in January. */
 const firstYear = (input: PlanInput): number => yearOf(tradingDayFrom(input.from));
 
-/** The return for one year of the plan, before its sales. */
+/**
+ * The return for one year without the plan. The client's own losses go on lowering it, $3,000 a year, until they are used up,
+ * so they are no saving of the plan, and a plan that uses them up sooner has to answer for the tax they no longer lower.
+ */
 export const returnFor = (input: PlanInput, year: number): Return => {
-  const base = { ...input.year, wages: year > input.lastWages ? input.pension : input.year.wages };
-  if (year === yearOf(input.from)) return base;
-  // When the year of the prices is over before the first trades, its unused losses are carried into the next.
-  const over = year === firstYear(input) ? taxReturn(input.year) : undefined;
-  return { ...base, short: 0, long: 0, carriedShort: over?.carryShort ?? 0, carriedLong: over?.carryLong ?? 0 };
+  const own = { ...input.year, wages: year > input.lastWages ? input.pension : input.year.wages };
+  if (year <= yearOf(input.from)) return own;
+  const { carryShort, carryLong } = taxReturn(returnFor(input, year - 1));
+  return { ...own, short: 0, long: 0, carriedShort: carryShort, carriedLong: carryLong };
 };
 
 /** Tax added by a long-term gain on top of the year's other income. */
@@ -208,6 +210,47 @@ function netWithin(base: Return, total: number, short: number, most: number): nu
   return low;
 }
 
+/** How much of a year's net profit is taxed like wages: its short-term part, as far as losses leave any of it. */
+const shortPart = (short: number, long: number): number => Math.max(0, Math.min(short, short + long));
+
+/** A curve of straight pieces, to the dollar: its corners between two points, wherever they are. */
+export function corners(curve: (at: number) => number, from: number, to: number): [at: number, value: number][] {
+  const known = new Map<number, number>();
+  const at = (x: number) => known.get(x) ?? (known.set(x, curve(x)), known.get(x)!);
+  const isStraight = (a: number, b: number) =>
+    [0.21, 0.5, 0.83].every((part) => {
+      const x = Math.round(a + (b - a) * part);
+      return Math.abs(at(a) + ((at(b) - at(a)) * (x - a)) / (b - a) - at(x)) <= 3;
+    });
+  const between = (a: number, b: number): [number, number][] => {
+    if (b - a <= 100 || isStraight(a, b)) return [[b, at(b)]];
+    const middle = Math.floor((a + b) / 2);
+    return [...between(a, middle), ...between(middle, b)];
+  };
+  const found: [number, number][] = [[from, at(from)], ...(to > from ? between(from, to) : [])];
+  // Pieces that go on in the same direction become one. Next to a corner the points are so close that the bend shows only from afar,
+  // so each is compared with the last one that was kept.
+  const kept: [number, number][] = [found[0]];
+  for (let i = 1; i < found.length; i++) {
+    const [[a, low], [x, y], next] = [kept.at(-1)!, found[i], found[i + 1]];
+    if (!next || Math.abs(low + ((next[1] - low) * (x - a)) / (next[0] - a) - y) > 3) kept.push(found[i]);
+  }
+  return kept;
+}
+/** The straight lines that a curve never crosses: all above it, or all below it. */
+function hull(points: readonly [number, number][], above: boolean): { slope: number; start: number }[] {
+  const side = above ? 1 : -1;
+  const slope = ([a, b]: readonly [number, number], [c, d]: readonly [number, number]) => (d - b) / (c - a);
+  const kept: [number, number][] = [];
+  for (const p of points) {
+    while (kept.length > 1 && side * (slope(kept.at(-1)!, p) - slope(kept.at(-2)!, kept.at(-1)!)) >= 0) kept.pop();
+    kept.push(p);
+  }
+  // A corner is known to the dollar.
+  const lines = kept.slice(1).map((p, i) => ({ slope: slope(kept[i], p), start: kept[i][1] - slope(kept[i], p) * kept[i][0] + side * 100 }));
+  return lines.length ? lines : [{ slope: 0, start: points[0][1] + side * 100 }];
+}
+
 /** Every rate has its last step below this much profit, in cents. */
 const STEPS_END = 2_000_000_00;
 /** Where the rate on one more dollar of long-term gain changes, up to `most` cents. Rates in thousandths. */
@@ -244,7 +287,7 @@ const WORK = 8_000;
 /** The same as a number of branches, for small portfolios whose steps take hardly any work but never end. */
 const BRANCHES = 5_000;
 /** And in portfolios of more than a hundred pieces, how often the solver may sharpen its model before it branches. */
-const ROUNDS = 30;
+const ROUNDS = 15;
 /** What counts as a good answer there: this close to the bound, in parts of what is misplaced. */
 const GOOD = 0.02;
 /** What a dollar of tax, and a dollar of bonds held for a year where interest is taxed, count for next to a dollar misplaced for a year. */
@@ -331,22 +374,54 @@ export function unpack(input: PlanInput, packed: readonly number[]): Trades {
   return trades;
 }
 
+/** Whether something is worth more than it cost and was bought so lately that its profit is taxed like wages on a date. */
+const isEarly = (input: PlanInput, l: Lot, on: Day): boolean => on < longTermFrom(l.bought) && worthIn(input, l.ticker, l.shares) > l.cost;
+
 /** The best trades the solver can find, and how far from perfect they could be. */
 export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; within: number } {
-  const { trades, score, bound } = search(highs, input);
-  // Purchases that were put together could also be sold one by one, and no plan that does so may beat the bound either.
-  const apart = () => {
+  /**
+   * What no plan can score less than. Without a proof, anything is possible. More freedom can never raise it, so when the solver says
+   * that it does, its rounding has gone wrong, and only the answer without any yes-or-no choices counts.
+   */
+  const prove = (lots: PlanInput["lots"], early: boolean, highest = Infinity) => {
     try {
-      return search(highs, { ...input, lots: input.lots.flatMap((l) => l.of ?? l) }, true).bound;
+      const { bound, loosest } = search(highs, { ...input, lots }, { early, proof: true });
+      return bound <= highest + 100_00 ? Math.min(bound, highest) : loosest;
     } catch {
       return -Infinity;
     }
   };
-  return { trades, within: Math.max(0, Math.ceil(score - Math.min(bound, input.lots.some((l) => l.of) ? apart() : bound))) };
+  const [first] = tradeDays(input);
+  const early = input.lots.some((l) => isEarly(input, l, first));
+  // Taking a profit within a year seldom helps. When even the freest plan is no better for it, nobody has to look for one that does.
+  const waiting = early ? prove(input.lots, false) : Infinity;
+  const least = early ? prove(input.lots, true, waiting) : Infinity;
+  const helps = least < waiting - 0.01;
+  let best = search(highs, input, { early: helps });
+  // The larger choice can lead the solver to a worse plan, but only one worse than the bound without it leaves room for that.
+  if (helps && best.score > waiting && input.lots.length + input.retirement.length <= 100) {
+    const patient = search(highs, input);
+    if (patient.score < best.score) best = patient;
+  }
+  const bound = helps ? least : best.bound;
+  // Purchases that were put together could also be sold one by one, and no plan that does so may beat the bound either.
+  const apart = input.lots.some((l) => l.of) ? prove(input.lots.flatMap((l) => l.of ?? l), early, bound) : bound;
+  return { trades: best.trades, within: Math.max(0, Math.ceil(best.score - Math.min(bound, apart))) };
 }
 
-/** The best plan there is time for, with its score and what no plan can score less than, in cents. Or only the latter. */
-function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades; score: number; bound: number } {
+/** Trades with their score in cents, what no plan can score less than, and the same from the plainest model. */
+interface Found {
+  trades: Trades;
+  score: number;
+  bound: number;
+  loosest: number;
+}
+
+/**
+ * The best plan there is time for, with its score and what no plan can score less than, in cents. Or only the latter, as a `proof`.
+ * Profits on what was bought within a year are only taken if `early` says so.
+ */
+function search(highs: Highs, input: PlanInput, { early = false, proof = false } = {}): Found {
   const days = tradeDays(input);
   // The solver works in dollars, and in tens, hundreds or more of them for large portfolios, because it cannot tell a cent from
   // nothing next to millions.
@@ -362,8 +437,12 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
   const goalFunds = Object.keys(input.goal);
   /** More than all the profit there is. */
   const mostGain = Math.max(2_000_000_00, netOf(bases[0]) + sum(input.lots, (l) => Math.max(0, worthIn(input, l.ticker, l.shares) - l.cost)));
-  /** All the losses that would still be short-term on each date. */
-  const shortLosses = days.map((on) => sum(input.lots.filter((l) => on < longTermFrom(l.bought)), (l) => Math.max(0, l.cost - worthIn(input, l.ticker, l.shares))));
+  /** Whether each date comes too early for the profit on a purchase, or the loss, to be long-term. */
+  const isShort = days.map((on) => (l: Lot) => on < longTermFrom(l.bought));
+  /** What each year holds on either side before the plan's sales. Losses carried into later years depend on the plan. */
+  const before = bases.map((r, k) => (k ? { short: 0, long: 0 } : { short: r.short - r.carriedShort, long: r.long - r.carriedLong }));
+  /** The most that could be taxed like wages in each year. Mostly nothing, and then the year needs no more than its net profit. */
+  const mostShort = days.map((on, k) => Math.max(0, before[k].short) + (early ? sum(input.lots.filter((l) => isEarly(input, l, on)), (l) => worthIn(input, l.ticker, l.shares) - l.cost) : 0));
   const jobs = [...new Set([...[...input.lots, ...input.retirement].map((x) => jobOf(input, x.ticker)), ...goalFunds])];
 
   const size = input.lots.length + input.retirement.length;
@@ -376,6 +455,7 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
   let careful = false;
   /** The first model is the freest one, so its bound holds for every plan. */
   let bound: number | undefined;
+  let plainest: number | undefined;
   /** Rules out swapping an old fund for a new one with the same job inside a retirement account, where a loss is worth nothing. Few plans need telling. */
   let strict = false;
   for (;;) {
@@ -386,18 +466,22 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
       strict = true;
       continue;
     }
-    if (!careful && isShort(years)) {
+    if (!careful && runsOut(years)) {
       careful = true;
       continue;
     }
-    const over = years.findIndex((y, k) => y.added > limitAfter(years[k - 1]));
-    if (over < 0) return found;
-    // A profit is taxed at 15% or more there. If that does not settle it soon, the year does without any.
-    trim[over] = attempt++ > 12 ? Infinity : trim[over] + Math.max(100, 8 * (years[over].added - limitAfter(years[over - 1])));
+    const excess = years.map((y, k) => y.tax.total - mostTax(k, years[k - 1]));
+    const over = excess.findIndex((e) => e > 0);
+    // No bound can be above a real plan either.
+    if (over < 0) return found.bound > found.score + 100_00 ? { ...found, bound: found.loosest } : found;
+    // A profit is taxed at 15% or more there. If that does not settle it soon, the year does without any, and then every year does.
+    if (attempt > 16) throw new Error("No plan was found.");
+    if (attempt > 14) trim.fill(Infinity);
+    trim[over] = attempt++ > 12 ? Infinity : trim[over] + Math.max(100, 8 * excess[over]);
   }
 
   /** Whether an account ever pays for more than it has. */
-  function isShort(years: readonly PlanYear[]): boolean {
+  function runsOut(years: readonly PlanYear[]): boolean {
     const value = (trades: readonly Trade[]) => sum(trades, (t) => t.value);
     let [outside, inside] = [input.cash, input.retirementCash ?? 0];
     return years.some((y) => {
@@ -407,25 +491,44 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
     });
   }
 
-  /** Once everything is in place, small corrections are only worth making when they cost no tax. */
-  function limitAfter(before?: PlanYear): number {
-    return isDone(before) ? 0 : input.limit;
+  /**
+   * The most that a year's whole tax may come to. Once everything is in place, small corrections are only worth making when they
+   * cost no tax: no more than a year without trades would, after what the plan has done to the losses carried into it.
+   */
+  function mostTax(k: number, last?: PlanYear): number {
+    const { total } = taxReturn(bases[k]);
+    if (!last || !isDone(last)) return total + input.limit;
+    const idle = taxReturn({ ...bases[k], carriedShort: last.tax.carryShort, carriedLong: last.tax.carryLong }).total;
+    return Math.min(total + input.limit, Math.max(total, idle));
   }
 
   /**
-   * The most profit that may be left after losses in one year, to the cent. Below zero, it is the least loss that must be left. A
-   * short-term profit from before the plan is taxed like wages, unless short-term losses are sold against it: all that there are,
-   * for an amount that nothing can go beyond.
+   * The most profit that may be left after losses in one year, to the cent, when `short` of it is taxed like wages. Below zero, it
+   * is the least loss that must be left.
    */
-  function allowedGain(k: number, limit: number, against = shortLosses[k]): number {
-    const base = bases[k];
-    const short = Math.max(0, base.short - base.carriedShort - against);
-    const most = netWithin(base, limit + taxReturn(base).total, short, mostGain);
+  function allowedGain(k: number, total: number, short = 0): number {
+    const most = netWithin(bases[k], total, short, mostGain);
     // Leaving the year as it is must always be possible.
-    return Math.max(most - trim[k], Math.min(most, k ? 0 : netOf(base)));
+    return Math.max(most - trim[k], short <= ownShort(k) ? Math.min(most, netOf(bases[k])) : -Infinity);
+  }
+  /** What is taxed like wages in a year without the plan. */
+  function ownShort(k: number): number {
+    return shortPart(bases[k].short - bases[k].carriedShort, bases[k].long - bases[k].carriedLong);
+  }
+  /** The same for every amount of short-term profit that fits: each dollar of it leaves less room for the rest. */
+  function allowedGains(k: number, total: number): [short: number, net: number][] {
+    const fits = (short: number) => allowedGain(k, total, short) >= short;
+    let [low, high] = [0, mostShort[k]];
+    if (fits(high)) low = high;
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (fits(middle)) low = middle;
+      else high = middle;
+    }
+    return corners((short) => allowedGain(k, total, short), 0, low);
   }
 
-  function solve(): { trades: Trades; score: number; bound: number } {
+  function solve(): Found {
     const m = new Model();
     const close = Math.max(CLOSE.dollars * 100, CLOSE.part * invested) / unit;
     // Steps through a portfolio of hundreds of pieces take longer, so there are fewer of them.
@@ -474,9 +577,9 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
         there: (k: number, factor: number): Term[] => [[left[k], factor], ...(stays.length ? [[stays[k], rest * factor] as Term] : [])],
       };
     };
-    // Nothing is sold at a short-term gain, or at a loss that is still blocked.
+    // Nothing is sold at a loss that is still blocked, or too early.
     const lots = input.lots.map((l) => {
-      const clear = isLosing(input, l) ? clearDay(l.ticker, input.from, input.recent) : longTermFrom(l.bought);
+      const clear = isLosing(input, l) ? clearDay(l.ticker, input.from, input.recent) : early ? 0 : longTermFrom(l.bought);
       const pieces = selling(l, (on) => on >= clear);
       return { l, gain: pieces.each - l.cost / unit / pieces.count, ...pieces };
     });
@@ -523,6 +626,11 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
     const allLosses =
       1 + Math.max(0, -netOf(bases[0])) / unit + sum(lots, (x) => Math.max(0, -x.gain) * x.count);
     const netting: { gain: number; most: number; used: number; usable: number; carriedOut: number; losing: number; carrying: number }[] = [];
+    /**
+     * For years with short-term profit: how much of the net profit is taxed like wages, what that adds to the tax, and the rows that say so.
+     * Each piece of `pieces` lies between two amounts of it.
+     */
+    const mixed: ({ isLow: (x: ArrayLike<number>) => boolean; short: number; more: number; taxed: number[]; netFirst: number; enough: number; orAll: number; pieces: { from: number; to: number; row: number; most: number }[] } | undefined)[] = [];
     /** Years in which a higher rate comes before a lower one. The solver counts the lower one first, so its tax is a little too low there. A last step of a few cents has no rate to speak of. */
     const bent: { gain: number; taxed: number[] }[] = [];
     let carriedIn: number | undefined;
@@ -546,15 +654,17 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
 
       // Gains less losses, less losses carried in, is a taxable gain, or a loss of which $3,000 a year is used.
       const base = bases[k];
-      const net = allowedGain(k, input.limit);
+      const most = mostTax(k);
+      const fronts = mostShort[k] ? allowedGains(k, most) : undefined;
+      const net = fronts ? fronts[0][1] : allowedGain(k, most);
       const allowed = Math.max(0, net);
       const usable = usableLoss(base) / unit;
       const steps = rateSteps(base, allowed);
       const taxed = steps.map((s) => m.variable(0, (s.to - s.from) / unit, { cost: TAX_WEIGHT * (s.rate / 1000) }));
       const gain = m.variable(0, allowed / unit);
-      if (steps.some((s, i) => i && s.to - s.from >= 100 && s.rate < steps[i - 1].rate)) bent.push({ gain, taxed });
+      if (!fronts && steps.some((s, i) => i && s.to - s.from >= 100 && s.rate < steps[i - 1].rate)) bent.push({ gain, taxed });
       m.row(0, [[gain, 1], ...taxed.map((v): Term => [v, -1])], 0);
-      const carriedOut = m.variable(0, allLosses);
+      const carriedOut = m.variable(trim[k] ? Math.max(0, -net / unit - usable) : 0, allLosses);
       const used = m.variable(Math.min(usable, Math.max(0, -net) / unit), usable);
       const losing = m.variable(0, 1);
       const carrying = m.variable(0, 1);
@@ -565,9 +675,42 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
       // With income too low to use a loss, the rows above no longer say that a year with a loss to carry has no gain.
       if (usable * unit < LOSS_LIMIT * 100) m.row(-INF, [[carrying, 1], [losing, -1]], 0);
       netting.push({ gain, most: allowed / unit, used, usable, carriedOut, losing, carrying });
-      const already = netOf(base) / unit;
+      const already = k ? 0 : netOf(base) / unit;
       const sales = lots.flatMap((x) => x.gone(k, -x.gain));
       m.row(already, [[gain, 1], [carriedOut, -1], [used, -1], ...(carriedIn === undefined ? [] : [[carriedIn, 1] as Term]), ...sales], already);
+      if (fronts) {
+        // The bound counts as little as possible as taxed like wages: what no loss of either kind could cancel.
+        const mostNow = fronts.at(-1)![0];
+        const short = m.variable(0, mostNow / unit);
+        const more = m.variable(0, INF, { cost: TAX_WEIGHT });
+        const cancel = lots.filter((x) => x.gain < 0 || isShort[k](x.l)).flatMap((x) => x.gone(k, -x.gain));
+        m.row((before[k].short + Math.min(0, before[k].long)) / unit, [[short, 1], ...cancel, ...(carriedIn === undefined ? [] : [[carriedIn, 1] as Term])], INF);
+        if (net > 0) for (const line of hull(fronts, true)) m.row(-INF, [[gain, 1], [short, -line.slope]], line.start / unit);
+        const alone = withoutSales(base);
+        const wages = corners((amount) => taxReturn({ ...alone, short: amount }).total - taxReturn(alone).total, 0, mostNow);
+        for (const line of hull(wages, false)) m.row(line.start / unit, [[more, 1], ...taxed.map((v, i): Term => [v, steps[i].rate / 1000]), [short, -line.slope]], INF);
+        // More exactly, it is all of the short-term profit less losses, or all of the net profit if that is less. Losses carried
+        // into a later year may be of either kind, and only the plan's own step for that year knows which.
+        const netFirst = m.variable(0, 1);
+        const ofShort = lots.filter((x) => isShort[k](x.l)).flatMap((x) => x.gone(k, -x.gain));
+        const enough = m.rowLower.length;
+        const rest = carriedIn === undefined ? [] : [[carriedIn, 1] as Term];
+        m.row(before[k].short / unit, [[short, 1], ...ofShort, ...rest, [netFirst, mostShort[k] / unit + 1]], INF);
+        const orAll = m.rowLower.length;
+        m.row(-allowed / unit - 1, [[short, 1], [gain, -1], [netFirst, -allowed / unit - 1]], INF);
+        const pieces = fronts.slice(1).map(([to, high], i) => {
+          const [from, low] = fronts[i];
+          const slope = (high - low) / (to - from);
+          m.row(-INF, [[gain, 1], [short, -slope]], INF);
+          return { from: from / unit, to: to / unit, row: m.rowLower.length - 1, most: (low - slope * from) / unit };
+        });
+        /** Whether an answer counts less as taxed like wages than these rows ask for. */
+        const isLow = (x: ArrayLike<number>) => {
+          const left = before[k].short / unit - sum([...ofShort, ...rest], ([v, f]) => f * x[v]);
+          return x[short] < Math.min(left, x[gain]) - 50 / unit;
+        };
+        mixed[k] = { isLow, short, more, taxed, netFirst, enough, orAll, pieces };
+      }
       carriedIn = carriedOut;
 
       /** What does one job after this year's trades, with the sign turned around. */
@@ -613,7 +756,9 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
                   const [best, bound] = [data.mip_primal_bound!, data.mip_dual_bound!];
                   // A large portfolio may stop early once the best answer so far is a good one.
                   const early = size > 100 && best - bound < GOOD * Math.abs(best) && (asked > ROUNDS || data.mip_total_lp_iterations! > work);
-                  if ((early || data.mip_total_lp_iterations! > longest || data.mip_node_count! > branches) && best < INF) interrupt();
+                  // Simplifying the model first can leave the solver searching for any answer at all, so then it soon starts again without.
+                  const spent = Math.max(Number(data.mip_total_lp_iterations) / longest, Number(data.mip_node_count) / branches);
+                  if (early || spent > (best < INF ? 1 : presolve === "off" ? 2 : 0.1)) interrupt();
                 },
               });
             } catch (e) {
@@ -641,29 +786,49 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
         const some = 50 / unit;
         const wrong = (x: ArrayLike<number>) =>
           netting.filter((y) => (x[y.gain] > some && x[y.used] + x[y.carriedOut] > some) || (x[y.carriedOut] > some && x[y.used] < y.usable - some));
-        const enforced = new Set<(typeof netting)[number]>();
-        const enforce = (list: typeof netting) => {
-          for (const y of list) for (const v of [y.losing, y.carrying]) solver.changeColIntegrality(v, 1);
-          for (const y of list) enforced.add(y);
+        /** The yes-or-no choices that an answer gets wrong for lack of having to make them. */
+        const wrongIn = (x: ArrayLike<number>) => [...wrong(x).flatMap((y) => [y.losing, y.carrying]), ...mixed.flatMap((y) => (y?.isLow(x) ? [y.netFirst] : []))];
+        const enforced = new Set<number>();
+        const enforce = (choices: number[]) => {
+          for (const v of choices) solver.changeColIntegrality(v, 1);
+          for (const v of choices) enforced.add(v);
         };
         let x = run();
         const loosest = solver.getObjectiveValue();
         // A sharper bound takes minutes for a large file and is hardly lower. The loosest model already allows every plan.
-        if (proof && size > 400) return { trades: trades(), score: loosest * unit, bound: loosest * unit };
-        for (let bad = wrong(x); bad.some((y) => !enforced.has(y)); bad = wrong(x)) {
+        const plain: Found = { trades: trades(), score: loosest * unit, bound: loosest * unit, loosest: loosest * unit };
+        if (proof && size > 400) return plain;
+        for (let bad = wrongIn(x); bad.some((v) => !enforced.has(v)); bad = wrongIn(x)) {
           enforce(bad);
-          x = run();
+          try {
+            x = run();
+          } catch (e) {
+            // A proof is still one without the choices the solver could not settle, only less sharp.
+            if (!proof) throw e;
+            return plain;
+          }
         }
         // Without a yes-or-no choice in it, the answer is its own bound.
         let score = enforced.size ? Math.max(loosest, Number(solver.info.get("mip_dual_bound"))) : loosest;
         bound ??= score;
-        if (proof) return { trades: trades(), score: score * unit, bound: bound * unit };
+        plainest ??= loosest;
+        if (proof) return { trades: trades(), score: score * unit, bound: bound * unit, loosest: plainest * unit };
+
+        /** The losses that have to be left after each year, so that no later one goes over its limit for lack of them. And a dollar for rounding. */
+        const keep = span.map((k) => {
+          const uses = span.slice(k + 1).map((i) => ({ all: Math.round(netting[i].usable * unit), least: Math.min(Math.round(netting[i].usable * unit), -allowedGain(i, mostTax(i))) }));
+          return Math.max(0, ...uses.map(({ least }, i) => (least > 0 ? sum(uses.slice(0, i), (u) => u.all) + least + 100 : 0)));
+        });
 
         // Then one year at a time. This year's trades become whole shares, and nothing too small, while later years stay
         // loose. Doing nothing is always possible, so every step has an answer.
         solver.options.set({ mip_abs_gap: close });
-        enforce(netting);
+        enforce(netting.flatMap((y) => [y.losing, y.carrying]));
         for (const k of span) {
+          // Doing nothing must stay possible in the years to come as well, without losses that may or may not be sold by then.
+          const own = netting[k];
+          const need = Math.min(-netOf(bases[k + 1] ?? withoutSales(bases[k])), keep[k]) / unit;
+          if (need > 0) solver.changeColBounds(own.carriedOut, Math.max(m.lower[own.carriedOut], need), allLosses);
           const now = m.shares.filter((s) => s.year === k);
           for (const { sold, anyway } of swaps.filter((s) => s.year === k)) {
             solver.changeColIntegrality(sold, 1);
@@ -675,12 +840,15 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
           }
           for (const { row, least } of floors[k]) solver.changeRowBounds(row, least, INF);
           const year = netting[k];
-          const loose = x;
-          // The short-term losses that the loose answer sells are a good guess. If it turns out wrong, the year is trimmed.
-          const against = sum(lots.filter((l) => l.gain < 0 && days[k] < longTermFrom(l.l.bought)), (l) => -l.gain * sum(l.gone(k, 1), ([v, f]) => f * loose[v]));
-          const limit = k ? limitAfter(replay(input, trades())[k - 1]) : input.limit;
-          year.most = Math.min(year.most, Math.max(0, allowedGain(k, limit, Math.floor(against * unit))) / unit);
+          let loose = x;
+          const last = k ? replay(input, trades())[k - 1] : undefined;
+          const total = mostTax(k, last);
+          const settled = isDone(last);
+          const most = allowedGain(k, total, settled ? 0 : Math.min(ownShort(k), mostShort[k]));
+          if (!mixed[k]) year.most = Math.min(year.most, Math.max(0, most) / unit);
           solver.changeColBounds(year.gain, 0, year.most);
+          const leastUsed = Math.min(year.usable, Math.max(0, -most) / unit);
+          if (settled && leastUsed) solver.changeColBounds(year.used, leastUsed, year.usable);
           const wanted = (s: (typeof now)[number]) => s.series.some((v) => loose[v] > 1e-6);
           const only = (open: typeof wanted) => {
             for (const s of now) {
@@ -689,21 +857,66 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
               solver.changeColBounds(s.v, may ? s.least : 0, may ? s.most : 0);
             }
           };
-          // First only with trades the loose answer makes in some year, which is quick. If that costs much, again from
-          // there, free to keep a part of anything it would sell out.
-          // That also makes doing nothing possible, for when what the loose answer sells out has to stay after all.
-          // In a large portfolio the loose answer often sells some of a fund that it buys the same day, so those are free to stay from the start.
-          only((s) => wanted(s) || (size > 100 && staying.has(s.v)));
           let found = Infinity;
-          try {
-            x = run();
-            found = solver.getObjectiveValue();
-          } catch {}
-          if (found - score > 3 * close) {
-            only((s) => s.left || wanted(s));
-            if (found < Infinity) solver.setSolution({ colValue: x });
-            const wider = run();
-            if (solver.getObjectiveValue() < found) [x, found] = [wider, solver.getObjectiveValue()];
+          const step = () => {
+            // First only with trades the loose answer makes in some year, which is quick. If that costs much, again from
+            // there, free to keep a part of anything it would sell out.
+            // That also makes doing nothing possible, for when what the loose answer sells out has to stay after all.
+            // In a large portfolio the loose answer often sells some of a fund that it buys the same day, so those are free to stay from the start.
+            only((s) => wanted(s) || (size > 100 && staying.has(s.v)));
+            let now = Infinity;
+            let answer = x;
+            try {
+              answer = run();
+              now = solver.getObjectiveValue();
+            } catch {}
+            if (now - score > 3 * close) {
+              only((s) => s.left || wanted(s));
+              if (now < Infinity) solver.setSolution({ colValue: answer });
+              const wider = run();
+              if (solver.getObjectiveValue() < now) [answer, now] = [wider, solver.getObjectiveValue()];
+            }
+            if (now < found) [x, found] = [answer, now];
+            return answer;
+          };
+          const mix = mixed[k];
+          if (!mix) step();
+          else {
+            const start = k ? { short: -last!.tax.carryShort, long: -last!.tax.carryLong } : before[0];
+            solver.changeColIntegrality(mix.netFirst, 1);
+            solver.changeRowBounds(mix.enough, start.short / unit + (k ? loose[netting[k - 1].carriedOut] : 0), INF);
+            /** What some trades leave to be taxed like wages. */
+            const shortIn = (x: ArrayLike<number>) => {
+              const gains = (some: typeof lots) => sum(some, (l) => l.gain * sum(l.gone(k, 1), ([v, f]) => f * x[v]));
+              return shortPart(start.short / unit + gains(lots.filter((l) => isShort[k](l.l))), start.long / unit + gains(lots.filter((l) => !isShort[k](l.l))));
+            };
+            // How much net profit fits depends on how much of it is short-term, along a line with a few corners. The loose answer says
+            // which piece of it to stay on, and a better answer may lead to the next.
+            const own = Math.min(ownShort(k), mostShort[k]) / unit;
+            const idle = { from: 0, to: settled ? 0 : own, row: -1, most: Math.max(0, most) / unit };
+            const pieceAt = (amount: number) => (settled ? idle : (mix.pieces.find((p) => amount <= p.to + 1e-9) ?? mix.pieces.at(-1) ?? idle));
+            const tried = new Set<typeof idle>();
+            const stay = (piece: typeof idle) => {
+              tried.add(piece);
+              for (const p of mix.pieces) solver.changeRowBounds(p.row, -INF, p === piece ? p.most : INF);
+              solver.changeColBounds(year.gain, 0, piece === idle ? Math.min(year.most, idle.most) : year.most);
+              solver.changeColBounds(mix.short, piece.from, piece.to);
+              try {
+                return step();
+              } catch {}
+            };
+            for (let piece = pieceAt(shortIn(loose)); !tried.has(piece) && tried.size < (size > 100 ? 1 : 3); ) {
+              const answer = stay(piece);
+              if (answer) piece = pieceAt(shortIn((loose = answer)));
+            }
+            // Leaving the year as it is always fits.
+            if (found === Infinity) stay(idle);
+            if (found === Infinity) throw new Error("No plan was found.");
+            // From here on the year is what its trades make of it, a hair over a line or not.
+            for (const p of mix.pieces) solver.changeRowBounds(p.row, -INF, INF);
+            solver.changeColBounds(mix.short, 0, INF);
+            solver.changeColIntegrality(mix.netFirst, 0);
+            solver.changeColBounds(mix.netFirst, Math.round(x[mix.netFirst]), Math.round(x[mix.netFirst]));
           }
           score = found;
           for (const { v } of now) {
@@ -717,6 +930,8 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
           for (const { row } of floors[k]) solver.changeRowBounds(row, -INF, INF);
           // A year decided exactly at a limit may be a hair over it in floating point. The replay checks it to the cent.
           solver.changeColBounds(year.gain, 0, year.most + 1 / unit);
+          if (settled && leastUsed) solver.changeColBounds(year.used, Math.max(0, leastUsed - 1 / unit), year.usable);
+          if (need > 0) solver.changeColBounds(own.carriedOut, Math.max(0, need - 1 / unit), allLosses);
           solver.changeColBounds(cash[k], (input.reserve - 1) / unit, INF);
           solver.changeColBounds(retirementCash[k], -1 / unit, INF);
         }
@@ -728,7 +943,17 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
             rest -= inTurn;
           }
         }
-        return { trades: trades(), score: score * unit, bound: bound * unit };
+        // The model guesses low what short-term profits are taxed on top, so those years are counted from the returns themselves.
+        const years = mixed.some(Boolean) ? replay(input, trades()) : [];
+        mixed.forEach((mix, k) => {
+          if (!mix) return;
+          const { netShort, netLong } = years[k].tax;
+          const short = shortPart(netShort, netLong);
+          const alone = withoutSales(bases[k]);
+          const tax = taxReturn({ ...alone, short, long: Math.max(0, netShort + netLong) - short }).total - taxReturn(alone).total;
+          score += (TAX_WEIGHT * tax) / unit - TAX_WEIGHT * x[mix.more] - sum(mix.taxed, (v) => m.cost[v] * x[v]);
+        });
+        return { trades: trades(), score: score * unit, bound: bound * unit, loosest: plainest * unit };
       },
     );
   }
@@ -784,8 +1009,8 @@ function replay(input: PlanInput, trades: Trades): PlanYear[] {
       ...base,
       short: base.short + sum(sold.filter((x) => !isLong(x)), (x) => x.gain),
       long: base.long + sum(sold.filter(isLong), (x) => x.gain),
-      carriedShort: base.carriedShort + carriedShort,
-      carriedLong: base.carriedLong + carriedLong,
+      carriedShort: k ? carriedShort : base.carriedShort,
+      carriedLong: k ? carriedLong : base.carriedLong,
     };
     const tax = taxReturn(taxes);
     ({ carryShort: carriedShort, carryLong: carriedLong } = tax);

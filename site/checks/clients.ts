@@ -1,4 +1,5 @@
 /** Made-up clients for the checks and the tests: sample clients with changed settings, and brokerage files written out as text and read back in. */
+import { PENSION, planFor, YEAR } from "../app/data/example.ts";
 import { sampleClients } from "../app/data/samples.ts";
 import { day, iso, type Day } from "../app/engine/dates.ts";
 import { LAW, type Status } from "../app/engine/law.ts";
@@ -70,6 +71,20 @@ export function anyWork(client: Client, dice: ReturnType<typeof generator>): Wor
     pension: hundreds(chance(0.2) ? 0 : between(0, 150_000)),
   };
   return work;
+}
+
+/** One to three purchases, few enough years, and anything from before: small enough to try most plans there are. */
+export function smallCase(dice: ReturnType<typeof generator>): PlanInput {
+  const { whole, pick, chance, between, size } = dice;
+  const from = pick(["2026-09-30", "2026-10-30", "2026-12-22"].map(day));
+  const input = planFor({ finish: whole(2026, 2028), limit: 0, lastWages: whole(2026, 2028), pension: PENSION }, chance(0.6) ? anyProfits(dice) : { ...YEAR, long: chance(0.5) ? 0 : YEAR.long });
+  const lots = ["NVDA", "AAPL", pick(["PFE", "SPY"])].slice(0, whole(1, 3)).map((ticker) => {
+    const shares = Math.max(1, Math.round(size(8_000, 400_000) / (priceToday(ticker) / 100))) * 1000;
+    const bought = from - (chance(0.6) ? whole(35, 364) : whole(366, 3_000));
+    return { id: ticker, ticker, bought, shares, cost: Math.round(((shares / 1000) * priceToday(ticker)) / (chance(0.3) ? between(0.5, 1) : between(1, 3))) };
+  });
+  const small = { ...input, from, lots, retirement: [], recent: [], cash: chance(0.5) ? hundreds(between(0, 20_000)) : 0, reserve: 0, retirementCash: 0 };
+  return { ...small, limit: chance(0.1) ? 0 : Math.max(0, hundreds((allAtOnce(small) / 100) * between(0.05, 1.3))) };
 }
 
 const samples = sampleClients();
@@ -174,6 +189,10 @@ const ODD: Readonly<Record<string, readonly [csv: string, settings?: Settings]>>
   "a holding that is worth nothing": [file("09/30/2026", taxed("ZQWV", 900, 0, 60_000, "03/01/2020"), taxed("AAPL", 90, 333.02, 6_000, "03/01/2020"), cash(3_000))],
   "a goal fund that is worth nothing": [file("09/30/2026", taxed("SPY", 900, 0, 60_000, "03/01/2020"), taxed("AAPL", 90, 333.02, 6_000, "03/01/2020"), cash(3_000))],
   "prices that never come out even": [file("09/30/2026", ...YEARS.map((i) => taxed(["FXAIX", "VTSAX", "MNOPX", "KLMNX"][i % 4], 100.123 + i * 7.337, 33.3333 + (i % 4) * 11.1111, 2_000 + i * 111, `03/0${(i % 9) + 1}/2020`)), ...YEARS.slice(0, 4).map((i) => sheltered(["QQ", "ABCDE", "FXAIX", "VTIAX"][i], 77.777 + i, 21.2121 + i))), { reserve: 0 }],
+  "a short-term profit that fits the limit": [file("12/22/2026", taxed("NVDA", 1000, 200, 150_000, "09/15/2026")), { move: { limit: 100_000_00, finish: 2029 } }],
+  "short-term profits and losses of both kinds": [file("09/30/2026", taxed("NVDA", 1000, 228.38, 150_000, "05/15/2026"), taxed("AAPL", 600, 333.02, 170_000, "07/01/2026"), taxed("NKE", 1500, 35.4, 90_000, "03/01/2021"), taxed("PFE", 2_000, 28.52, 70_000, "04/01/2026"), taxed("MSFT", 300, 512.9, 60_000, "03/01/2019"), cash(9_000)), { move: { limit: 12_000_00, finish: 2029 } }],
+  "in place, with losses from earlier years": [file("09/30/2026", taxed("SPY", 1000, 500, 300_000, "03/01/2020"), taxed("SPDW", 3000, 50, 90_000, "03/01/2020"), taxed("SPEM", 1000, 50, 60_000, "03/01/2020"), taxed("IUSB", 6000, 50, 310_000, "03/01/2020")), { year: { short: 0, long: 0, carriedLong: 100_000_00 }, move: { finish: 2029 } }],
+  "losses of both kinds from earlier years": [file("09/30/2026", taxed("AAPL", 900, 333.02, 60_000, "03/01/2020"), taxed("NVDA", 900, 228.38, 150_000, "05/15/2026"), cash(9_000)), { year: { short: 0, long: 0, carriedShort: 31_000_00, carriedLong: 44_000_00 }, move: { limit: 2_000_00, finish: 2030 } }],
   "one fund as the goal": [file("09/30/2026", taxed("AAPL", 900, 333.02, 60_000, "03/01/2020"), taxed("VOO", 90, 690.1, 30_000, "03/01/2020"), cash(9_000)), { goal: { SPY: 1000, SPDW: 0, SPEM: 0, IUSB: 0 } }],
 };
 const LARGE: typeof ODD = {

@@ -16,6 +16,7 @@ The second part needs `pip install ortools`. Without it, only the replay runs. I
 list of plans `bounds` says how many of them, spread evenly, it should look at. WORKERS=2 keeps it to two processes.
 """
 
+import itertools
 import json
 import math
 import os
@@ -113,18 +114,18 @@ class Case:
         return self.worth[i] < self.lots[i]["cost"]
 
     def base(self, year):
-        """The tax return a year would have without the plan."""
+        """The tax return a year would have without the plan.
+
+        Section 1212(b): what a year cannot use of its losses is a loss of the next, of its own kind. That goes on whether or not there
+        is a plan, so every return is filed in turn from the year of the prices on, with nothing sold after it.
+        """
         r = dict(self.case["year"])
-        if year > self.case["lastWages"]:
-            r["wages"] = self.case["pension"]
-        if year == self.start.year:
-            return r
-        carried = {"carriedShort": 0, "carriedLong": 0}
-        if year == self.days[0].year:
-            # The year of the prices is over before anything can be traded. What it could not use of its losses is carried on.
-            before = solve_return(dict(self.case["year"]))
-            carried = {"carriedShort": before["carryShort"], "carriedLong": before["carryLong"]}
-        return {**r, "short": 0, "long": 0, **carried}
+        for now in range(self.start.year, year + 1):
+            r["wages"] = self.case["pension"] if now > self.case["lastWages"] else self.case["year"]["wages"]
+            if now < year:
+                filed = solve_return(r)
+                r |= {"short": 0, "long": 0, "carriedShort": filed["carryShort"], "carriedLong": filed["carryLong"]}
+        return r
 
     def swing(self, ticker):
         """How much more a holding moves from quarter to quarter than the S&P 500 fund. At least 1."""
@@ -255,8 +256,6 @@ def replay(c, problems):
                 long += gain
             else:
                 short += gain
-                if gain > 0 and not losing:
-                    wrong(f"{name}: a short-term gain on {i}")
             if losing:
                 lost.append(i)
             cash += value
@@ -305,13 +304,16 @@ def replay(c, problems):
             wrong(f"{name}: {-inside_cash} more spent in retirement accounts than was there")
 
         base = c.base(on.year)
-        filed = {**base, "short": base["short"] + short, "long": base["long"] + long,
-                 "carriedShort": base["carriedShort"] + carried[0], "carriedLong": base["carriedLong"] + carried[1]}
-        result = solve_return(filed)
+        filed = {**base, "short": base["short"] + short, "long": base["long"] + long}
+        if on != c.days[0]:
+            filed |= {"carriedShort": carried[0], "carriedLong": carried[1]}
+        result, without = solve_return(filed), solve_return(base)["total"]
+        # Once everything is in place, corrections may not add to what the year would cost with no trades in it.
+        idle = solve_return({**filed, "short": base["short"], "long": base["long"]})["total"]
         carried = result["carryShort"], result["carryLong"]
-        added = result["total"] - solve_return(base)["total"]
+        added = result["total"] - without
         total += added
-        limit = 0 if placed > DONE else case["limit"]
+        limit = min(case["limit"], max(0, idle - without)) if placed > DONE else case["limit"]
         if added > limit:
             wrong(f"{name}: {added} of tax is over the limit of {limit}")
         if added != y["added"] or result != y["tax"]:
@@ -339,9 +341,8 @@ def replay(c, problems):
         bonds = sum(c.value(c.lots[i]["ticker"], n) for i, n in left.items() if c.job(c.lots[i]["ticker"]) == BONDS)
         bonds += c.value(BONDS, outside_funds[BONDS]) if BONDS in outside_funds else 0
         missing = max(0, c.target.get(BONDS, 0) - doing.get(BONDS, 0))
-        gained = max(0, result["netShort"] + result["netLong"])
         score += span * (held["CASH"] + sum(v * swings[t] for t, v in over.items()) + BONDS_TAXED * bonds + BONDS_MISSING * missing)
-        score += TAX * tax_on(base, gained) + TRADING * traded
+        score += TAX * tax_for(base, result["netShort"], result["netLong"]) + TRADING * traded
     if total != plan["total"]:
         wrong(f"the total tax is {total}, not {plan['total']}")
     return score / 100
@@ -351,6 +352,14 @@ def tax_on(base, gain):
     """The tax a long-term gain adds on top of a year's other income."""
     alone = {**base, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0}
     return solve_return({**alone, "long": gain})["total"] - solve_return(alone)["total"]
+
+
+def tax_for(base, short, long):
+    """The tax that a year's sales add on top of its other income when they come to a profit, with each side after losses carried in."""
+    if short + long <= 0:
+        return 0
+    alone = {**base, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0}
+    return solve_return({**alone, "short": short, "long": long})["total"] - solve_return(alone)["total"]
 
 
 def bound(c):
@@ -386,7 +395,7 @@ def attempt(c, settings):
             before = kept[i][k - 1] if k else worth_of[i]
             s.Add(kept[i][k] <= before)
             blocked = any(g == group(lot["ticker"]) and blocks(d, on) for g, d in c.recent)
-            if blocked if losing[i] else not over_a_year(lot["bought"], on):
+            if blocked and losing[i]:
                 s.Add(kept[i][k] == before)
     held_inside = {t: float(c.price(t) * shares) / 100 for t, shares in c.retirement.items()}
     inside = {t: falling(worth) for t, worth in held_inside.items()}
@@ -416,12 +425,20 @@ def attempt(c, settings):
         # Gains net against losses, then up to $3,000 of what is left over, and the rest waits for next year. Without
         # income to set them against, less than $3,000 is used up (section 1212(b)(2)).
         base = c.base(on.year)
-        already = base["short"] + base["long"] - base["carriedShort"] - base["carriedLong"]
+        # What the first year brings by itself. Later years only have what this model carries into them.
+        own_short, own_long = (base["short"] - base["carriedShort"], base["long"] - base["carriedLong"]) if k == 0 else (0, 0)
+        already = own_short + own_long
         net = already / 100 - carry
+        young = own_short / 100 - carry  # the short-term side, if all that is carried in were short-term
+        possible = max(0, own_short)
         for i, lot in lots.items():
-            net += profit_in[i] * ((kept[i][k - 1] if k else worth_of[i]) - kept[i][k])
-        fresh = sum(max(0, lot["cost"] - worth_of[i] * 100) for i, lot in lots.items() if not over_a_year(lot["bought"], on))
-        most = most_net(base, case["limit"], math.ceil(fresh), math.ceil(max(0, already) + profits))
+            sold = (kept[i][k - 1] if k else worth_of[i]) - kept[i][k]
+            net += profit_in[i] * sold
+            if not over_a_year(lot["bought"], on):
+                young += profit_in[i] * sold
+                possible += math.ceil(max(0, worth_of[i] * 100 - lot["cost"]))
+        highest = math.ceil(max(0, already) + profits)
+        most = most_net(base, case["limit"], 0, highest)
         lines = tax_lines(base, max(0, most))
         alone = solve_return({**base, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0})
         deduction = solve_return({**base, "wages": 10**9, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0})
@@ -441,6 +458,22 @@ def attempt(c, settings):
         for slope, start in lines:
             s.Add(tax >= slope * gain + start)
         costs.append(TAX * tax)
+        if possible:
+            # A net profit is taxed like wages as far as it is short-term: s.1222(5) and (11), s.1(h)(1). That part is the short-term side, or
+            # the whole net profit where long-term losses take some of it away. The more of it there is, the less profit fits the limit.
+            fits = lambda o: most_net(base, case["limit"], o, highest) >= o
+            low, high = 0, possible + 1
+            while high - low > 1:
+                middle = (low + high) // 2
+                low, high = (middle, high) if fits(middle) else (low, middle)
+            wages, all_of_it = amount(low / 100), s.BoolVar("")
+            s.Add(wages >= young - (possible / 100 + 1) * all_of_it)
+            s.Add(wages >= gain - (max(0, most) / 100 + 1) * (1 - all_of_it))
+            if most > 0:
+                for slope, start in around(lambda o: most_net(base, case["limit"], o, highest), low, 1):
+                    s.Add(gain <= slope * wages + (start + 100) / 100)
+            for slope, start in around(lambda o: tax_for(base, o, 0), low, -1):
+                s.Add(tax >= slope * wages + (start - 100) / 100)
 
         for t in {c.job(t) for t in {lot["ticker"] for lot in lots.values()} | set(c.retirement)} | set(case["goal"]):
             held = sum(v[k] for i, v in kept.items() if c.job(lots[i]["ticker"]) == t)
@@ -468,14 +501,12 @@ def attempt(c, settings):
     return s.Objective().BestBound()
 
 
-def most_net(base, limit, short_losses, highest):
-    """The most, in cents, that a year's profits can exceed its losses by within the limit. Below zero, how far the losses must be ahead.
+def most_net(base, limit, short, highest):
+    """The most, in cents, that a year's profits can exceed its losses by within the limit, when `short` of it is short-term.
 
-    A short-term profit from before the plan is taxed like wages (s.1222, s.1(h)). Short-term losses can cancel it, and nothing else
-    can, so what they cannot cancel stays short-term in every plan.
+    Below zero, how far the losses must be ahead.
     """
     alone = {**base, "carriedShort": 0, "carriedLong": 0}
-    short = max(0, base["short"] - base["carriedShort"] - short_losses)
     most_tax = limit + solve_return(base)["total"]
     fits = lambda net: solve_return({**alone, "short": short, "long": net - short})["total"] <= most_tax
     low, high = -ALLOWED - 1, highest + 1
@@ -483,6 +514,30 @@ def most_net(base, limit, short_losses, highest):
         middle = (low + high) // 2
         low, high = (middle, high) if fits(middle) else (low, middle)
     return low
+
+
+def around(curve, end, side):
+    """Lines that a curve from 0 to `end` stays below (side 1) or above (side -1), as slopes and cents at 0.
+
+    Taxes run straight between corners. Halving finds each corner to within a dollar, and the caller allows for that dollar.
+    """
+    seen = {}
+    at = lambda x: seen[x] if x in seen else seen.setdefault(x, curve(x))
+    waiting = [(0, end)]
+    while waiting:
+        a, b = waiting.pop()
+        middles = [a + (b - a) * part // 7 for part in (2, 4, 5)]
+        if b - a > 100 and any(abs((at(m) - at(a)) * (b - a) - (at(b) - at(a)) * (m - a)) > 3 * (b - a) for m in middles):
+            waiting += [(a, (a + b) // 2), ((a + b) // 2, b)]
+        at(a), at(b)
+    corners = []
+    for point in sorted(seen.items()):
+        while len(corners) > 1 and side * (slope(corners[-1], point) - slope(corners[-2], corners[-1])) >= 0:
+            corners.pop()
+        corners.append(point)
+    if len(corners) == 1:
+        return [(0, corners[0][1])]
+    return [(slope(a, b), a[1] - slope(a, b) * a[0]) for a, b in zip(corners, corners[1:])]
 
 
 def tax_lines(base, high):
@@ -505,6 +560,95 @@ def slope(a, b):
     return (b[1] - a[1]) / (b[0] - a[0])
 
 
+def brute_force(c):
+    """The best score among real plans for a small portfolio, found by trying them: whole shares, real tax returns, no solver."""
+    case, n = c.case, len(c.days)
+    lots = list(c.lots.values())
+    bases = [c.base(d.year) for d in c.days]
+    without = [solve_return(b)["total"] for b in bases]
+    swings = {}
+    may = [[not (c.is_losing(lot["id"]) and any(g == group(lot["ticker"]) and blocks(d, on) for g, d in c.recent)) for on in c.days] for lot in lots]
+
+    def score(parts, order):
+        """What a plan scores that sells these parts of each purchase, in hundredths, and buys the goal's funds in this order. None if it breaks a rule."""
+        left = [lot["shares"] for lot in lots]
+        funds = dict.fromkeys(case["goal"], 0)
+        cash, points, lost = c.outside, 0, {}
+        for k, on in enumerate(c.days):
+            sides, traded, gone = [0, 0], 0, set()
+            for i, lot in enumerate(lots):
+                if not parts[i][k] or not left[i]:
+                    continue
+                if not may[i][k]:
+                    return None
+                count = lot["shares"] * parts[i][k] // 100 // SHARE * SHARE
+                shares = left[i] if lot.get("whole") or left[i] - count < SHARE else count
+                value = c.value(lot["ticker"], shares)
+                gain = value - cents(lot["cost"] * shares, lot["shares"])
+                sides[over_a_year(lot["bought"], on)] += gain
+                left[i] -= shares
+                cash += value
+                traded += value
+                gone.add(group(lot["ticker"]))
+                if gain < 0:
+                    lost[group(lot["ticker"])] = on
+            base = bases[k]
+            filed = {**base, "short": base["short"] + sides[0], "long": base["long"] + sides[1]}
+            if k:
+                filed |= {"carriedShort": result["carryShort"], "carriedLong": result["carryLong"]}
+            result = solve_return(filed)
+            if result["total"] - without[k] > case["limit"]:
+                return None
+            held = {}
+            for lot, shares in zip(lots, left):
+                held[c.job(lot["ticker"])] = held.get(c.job(lot["ticker"]), 0) + c.value(lot["ticker"], shares)
+            for t, shares in funds.items():
+                held[t] = held.get(t, 0) + c.value(t, shares)
+            for t in order:
+                if group(t) in gone or group(t) in lost and blocks(lost[group(t)], on) or not c.price(t):
+                    continue
+                shares = int(max(0, min(c.target[t] - held[t], cash - case["reserve"])) / c.price(t)) // SHARE * SHARE
+                funds[t] += shares
+                held[t] += c.value(t, shares)
+                cash -= c.value(t, shares)
+                traded += c.value(t, shares)
+            for t in held:
+                swings.setdefault(t, c.swing(t))
+            over = sum(swings[t] * max(0, v - c.target.get(t, 0)) for t, v in held.items())
+            missing = max(0, c.target.get(BONDS, 0) - held.get(BONDS, 0))
+            points += c.spans[k] * (cash + over + BONDS_TAXED * held.get(BONDS, 0) + BONDS_MISSING * missing)
+            points += TAX * tax_for(base, result["netShort"], result["netLong"]) + TRADING * traded
+        return points / 100
+
+    goal = sorted(case["goal"], key=lambda t: t != BONDS)
+    orders = [goal, goal[::-1]]
+    once = [tuple(size if j == k else 0 for j in range(n)) for k in range(n) for size in (50, 100)]
+    halves = [tuple(50 if j in pair else 0 for j in range(n)) for pair in itertools.combinations(range(n), 2)]
+    schedules = [(0,) * n, *once, *halves]
+    tried = [(value, parts, order) for parts in itertools.product(schedules, repeat=len(lots)) for order in orders if (value := score(parts, order)) is not None]
+    if not tried:
+        return math.inf
+    # Then from the best ones a few shares more or fewer, as long as that helps.
+    tried.sort(key=lambda x: x[0])
+    best = tried[0][0]
+    for value, parts, order in tried[:4]:
+        for step in (20, 7, 2, 1):
+            better = True
+            while better:
+                better = False
+                for i, k, by in itertools.product(range(len(lots)), range(n), (step, -step)):
+                    row = list(parts[i])
+                    row[k] += by
+                    if not 0 <= row[k] <= 100 or sum(row) > 100:
+                        continue
+                    other = (*parts[:i], tuple(row), *parts[i + 1:])
+                    found = score(other, order)
+                    if found is not None and found < value - 0.01:
+                        value, parts, better = found, other, True
+        best = min(best, value)
+    return best
+
+
 def room(c, best):
     """How far the comparison with the bound can be off without anything being wrong, in dollars."""
     return 2 + 1e-5 * abs(best)
@@ -524,6 +668,13 @@ def examine(job):
         return problems + [f"{type(error).__name__}: {error}"], None
     if score - best > claimed + room(c, best):
         problems.append(f"it claims to be within ${claimed:,.0f} of the best, but SCIP finds ${score - best:,.0f}")
+    if case.get("small"):
+        # Real plans, so none of them may beat what the plan claims, nor SCIP's bound.
+        real = brute_force(c)
+        if score - real > claimed + room(c, best):
+            problems.append(f"it claims to be within ${claimed:,.0f} of the best, but a plan is ${score - real:,.0f} better")
+        if real < best - room(c, best):
+            problems.append(f"a plan scores ${best - real:,.0f} better than SCIP says is possible")
     if score < best - room(c, best):
         problems.append(f"it scores ${best - score:,.0f} better than SCIP says is possible")
     return problems, (score - best, claimed)
