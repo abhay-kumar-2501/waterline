@@ -355,9 +355,18 @@ def tax_on(base, gain):
 
 def bound(c):
     """The best score any plan could have, in dollars, from SCIP's own proof."""
+    # With hundreds of millions of dollars its arithmetic now and then breaks down. The same model without presolve is another way in.
+    for settings in ("", "presolving/maxrounds = 0\n", "presolving/maxrounds = 0\nseparating/maxrounds = 0\nseparating/maxroundsroot = 0\n"):
+        best = attempt(c, settings)
+        if best is not None:
+            return best
+    raise RuntimeError("SCIP found no answer")
+
+
+def attempt(c, settings):
     case, n = c.case, len(c.days)
     s = pywraplp.Solver.CreateSolver("SCIP")
-    s.SetSolverSpecificParametersAsString("limits/gap = 1e-7\n")
+    s.SetSolverSpecificParametersAsString("limits/gap = 1e-7\n" + settings)
     s.set_time_limit(20_000)
     amount = lambda most=s.infinity(): s.NumVar(0, most, "")
     falling = lambda first: [amount(first) for _ in range(n)]
@@ -455,7 +464,7 @@ def bound(c):
     s.Minimize(sum(costs) + TRADING * traded)
     status = s.Solve()
     if status not in (pywraplp.Solver.OPTIMAL, pywraplp.Solver.FEASIBLE):
-        raise RuntimeError("SCIP found no answer")
+        return None
     return s.Objective().BestBound()
 
 
