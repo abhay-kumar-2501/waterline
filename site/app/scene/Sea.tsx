@@ -2,14 +2,15 @@
  * The 3D part of the opening scene.
  *
  * Blocks are drawn in an oblique projection, like a technical drawing: front faces keep their true height, so
- * they can be compared, while tops and sides lean away. The water is one sheet seen from the front, with its
- * surface running back behind the blocks.
+ * they can be compared, while tops and sides lean away. The water is seen from the front, with rows of
+ * waves running back to the horizon behind the blocks.
  */
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { BoxGeometry, BufferAttribute, Color, DoubleSide, Matrix4, type Mesh, type ShaderMaterial } from "three";
 import { color } from "../design.ts";
 import { heightOf, type Bar } from "./layout.ts";
+import { crests, reachOf, rows, shades } from "./waves.ts";
 
 export interface SeaProps {
   bars: readonly Bar[];
@@ -66,47 +67,69 @@ function Block({ bar, props }: { bar: Bar; props: SeaProps }) {
   );
 }
 
-const surfaceShader = {
-  vertexShader: `
+const vertexShader = `
     varying vec2 at;
     void main() {
       at = position.xy;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: `
+    }`;
+const start = `
     uniform float time;
-    uniform float back;
-    uniform vec3 near;
-    uniform vec3 far;
-    uniform vec3 light;
+    uniform float reach;
     varying vec2 at;
+    ${crests}
+`;
+/** Behind the blocks: row before row, each with foam along its crest, hiding the foot of the one behind it. */
+const surfaceShader = {
+  vertexShader,
+  fragmentShader: `${start}
+    void row(inout vec4 c, float under, float crest, float low, float high, float index, vec3 shade) {
+      float steep = clamp((crest - low) / high, 0.0, 1.0);
+      // Light shines through the thin top of a wave, and its foot is darker.
+      vec3 water = mix(shade * 0.955, mix(shade, vec3(1.0), 0.3), exp(-under / (reach * 0.075)));
+      float foam = 1.0 - smoothstep(0.7 + 2.1 * steep, 1.7 + 2.6 * steep, under);
+      // What is left of the last crest trails below it in broken lines.
+      float trail = 5.0 + 3.0 * steep + 1.3 * sin(at.x * 0.06 + index);
+      float broken = smoothstep(0.1, 0.8, sin(at.x * 0.034 + index * 2.4 - time * 0.22)) * (1.0 - smoothstep(0.4, 1.2, abs(under - trail)));
+      water = mix(water, vec3(1.0), max(foam * (0.55 + 0.45 * steep), broken * 0.6));
+      c = mix(c, vec4(water, 1.0), clamp(under + 0.5, 0.0, 1.0));
+    }
     void main() {
-      float depth = at.y / back;
-      // Far edge: a low swell instead of a ruled line.
-      float swell = 0.86 + 0.07 * sin(at.x * 0.011 + time * 0.55) + 0.05 * sin(at.x * 0.027 - time * 0.4);
-      if (depth > swell) discard;
-      // Glints: thin, drifting, closer together towards the back.
-      float rows = at.y * (0.55 + 0.5 * depth) + 1.6 * sin(at.x * 0.03 + time * 0.7) + 1.1 * sin(at.x * 0.071 - time * 0.9);
-      float glint = smoothstep(0.93, 1.0, sin(rows)) * smoothstep(-0.2, 0.9, sin(at.x * 0.019 + time * 0.25 + at.y * 0.4));
-      vec3 c = mix(near, far, depth);
-      gl_FragColor = vec4(mix(c, light, glint * 0.85), 0.93);
+      vec4 c = vec4(1.0, 1.0, 1.0, 0.0);
+      ${rows(1)
+        .map(({ low, high }, i) => ({ low, high, i }))
+        .reverse()
+        .map(({ low, high, i }) => `row(c, crest${i}(at.x) - at.y, crest${i}(at.x), reach * ${low.toFixed(6)}, reach * ${high.toFixed(6)}, ${i}.0, vec3(${shades[i].map((n) => n.toFixed(4)).join(", ")}));`)
+        .slice(0, -1)
+        .join("\n      ")}
+      if (c.a <= 0.0 || at.y < crest0(at.x) - 1.0) discard;
+      gl_FragColor = c;
     }`,
 };
+/** In front of the blocks: the first row, which washes against them, and the water below it. */
 const bodyShader = {
-  vertexShader: surfaceShader.vertexShader,
-  fragmentShader: `
-    uniform float time;
+  vertexShader,
+  fragmentShader: `${start}
     uniform float deepest;
     uniform vec3 near;
     uniform vec3 far;
-    varying vec2 at;
     void main() {
-      float depth = -at.y / deepest;
+      float crest = crest0(at.x);
+      float under = crest - at.y;
+      if (under < -0.5) discard;
+      float steep = crest / (reach * ${rows(1)[0].high.toFixed(4)});
+      float depth = clamp(-at.y / deepest, 0.0, 1.0);
       // Light that has come through the surface, fading with depth.
       float a = sin(at.x * 0.021 + time * 0.35 + 1.3 * sin(at.y * 0.03 + time * 0.2));
       float b = sin(at.x * 0.034 - time * 0.28 + 1.1 * sin(at.y * 0.024 - time * 0.25));
       float light = pow(max(0.0, 1.0 - abs(a + b) * 0.8), 3.0) * exp(-depth * 3.2);
-      gl_FragColor = vec4(mix(near, far, depth) + light * 0.12, 0.36);
+      vec4 c = vec4(mix(near, far, depth) + light * 0.12, 0.4 + 0.22 * exp(-under / 16.0));
+      float foam = 1.0 - smoothstep(1.0 + 2.2 * steep, 2.2 + 2.8 * steep, under);
+      float trail = 8.0 + 4.0 * steep + 1.8 * sin(at.x * 0.05);
+      float broken = smoothstep(0.0, 0.8, sin(at.x * 0.027 - time * 0.25)) * (1.0 - smoothstep(0.6, 1.5, abs(under - trail)));
+      c = mix(c, vec4(1.0, 1.0, 1.0, 0.96), max(foam, broken * 0.55));
+      c.a *= clamp(under + 0.5, 0.0, 1.0);
+      gl_FragColor = c;
     }`,
 };
 const tint = (hex: string) => new Color(hex);
@@ -115,11 +138,11 @@ function Water(props: SeaProps) {
   const { size } = useThree();
   const top = useRef<ShaderMaterial>(null);
   const front = useRef<ShaderMaterial>(null);
-  const back = Math.min(46, size.width / 18);
+  const reach = reachOf(size.width);
   const deepest = size.height - props.surface;
-  const surface = useMemo(() => ({ time: { value: 0 }, back: { value: 1 }, near: { value: tint("#a9d0ec") }, far: { value: tint("#d9ebf7") }, light: { value: tint("#ffffff") } }), []);
-  const body = useMemo(() => ({ time: { value: 0 }, deepest: { value: 1 }, near: { value: tint("#9fcbea") }, far: { value: tint("#5b9fd0") } }), []);
-  surface.back.value = back;
+  const surface = useMemo(() => ({ time: { value: 0 }, reach: { value: 1 } }), []);
+  const body = useMemo(() => ({ time: { value: 0 }, reach: { value: 1 }, deepest: { value: 1 }, near: { value: tint("#9fcbea") }, far: { value: tint("#5b9fd0") } }), []);
+  surface.reach.value = body.reach.value = reach;
   body.deepest.value = deepest;
   useFrame((_, seconds) => {
     if (props.still) return;
@@ -128,26 +151,22 @@ function Water(props: SeaProps) {
   return (
     <>
       <mesh position={[0, 0, -500]}>
-        <PlaneWithEdges width={size.width} height={back} />
+        <PlaneWithEdges width={size.width} from={0} to={reach} />
         <shaderMaterial ref={top} args={[{ ...surfaceShader, uniforms: surface }]} transparent side={DoubleSide} />
       </mesh>
       <mesh position={[0, 0, 60]}>
-        <PlaneWithEdges width={size.width} height={-deepest} />
+        <PlaneWithEdges width={size.width} from={reach * 0.2} to={-deepest} />
         <shaderMaterial ref={front} args={[{ ...bodyShader, uniforms: body }]} transparent depthWrite={false} side={DoubleSide} />
-      </mesh>
-      <mesh position={[size.width / 2, 0, 61]}>
-        <planeGeometry args={[size.width, 1.5]} />
-        <meshBasicMaterial color={color.deep} />
       </mesh>
     </>
   );
 }
 
 /** A flat rectangle whose own coordinates run from its left end and from the waterline. */
-function PlaneWithEdges({ width, height }: { width: number; height: number }) {
-  const points = useMemo(() => new Float32Array([0, 0, 0, width, 0, 0, width, height, 0, 0, height, 0]), [width, height]);
+function PlaneWithEdges({ width, from, to }: { width: number; from: number; to: number }) {
+  const points = useMemo(() => new Float32Array([0, from, 0, width, from, 0, width, to, 0, 0, to, 0]), [width, from, to]);
   return (
-    <bufferGeometry key={`${width}|${height}`}>
+    <bufferGeometry key={`${width}|${from}|${to}`}>
       <bufferAttribute attach="attributes-position" args={[points, 3]} />
       <bufferAttribute attach="index" args={[new Uint16Array([0, 1, 2, 0, 2, 3]), 1]} />
     </bufferGeometry>

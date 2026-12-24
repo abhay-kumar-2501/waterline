@@ -13,6 +13,7 @@ import { usePrefersStill } from "../ui/useMedia.ts";
 import { textWidth } from "../ui/textWidth.ts";
 import { useWidth } from "../ui/useSize.ts";
 import { arrange, heightOf, REACH, SHORT, spread, type Bar } from "./layout.ts";
+import { css, outline, reachOf, rows, shades } from "./waves.ts";
 
 const Sea = lazy(() => import("./Sea.tsx"));
 const LAST = DATES.length - 1;
@@ -94,7 +95,7 @@ export function Opening() {
       <div ref={box} className="relative overflow-hidden" style={{ height }}>
         {width > 0 && (
           <>
-            <Scene bars={bars} left={side} surface={surface} perPixel={perPixel} />
+            <Scene bars={bars} width={width} left={side} surface={surface} perPixel={perPixel} />
             {wide && (
               <div className="absolute top-12 z-10" style={{ left: side, width: 500 }}>
                 {words}
@@ -215,7 +216,7 @@ function Gauge({ x, surface, perPixel, step, reach, brief }: { x: number; surfac
         <rect key={m} x={x} width={5} y={y(m + step)} height={step / perPixel} fill={i % 2 ? color.paper : color.ink} stroke={color.ink} />
       ))}
       {marks.map((m) => (
-        <text key={m} x={x + 10} y={y(m) - (m ? 0 : 10)} dy="0.35em" fontSize={brief ? 11 : 13} fill={m < 0 ? color.abyss : color.slate}>
+        <text key={m} x={x + 10} y={y(m) - (m ? 0 : 10)} dy="0.35em" fontSize={brief ? 11 : 13} fill={m > 0 ? color.slate : color.abyss}>
           {m === 0 ? (brief ? "paid" : "Paid") : brief ? `${m < 0 ? "\u2212" : ""}$${Math.abs(m) / 100_000}k` : dollars(m)}
         </text>
       ))}
@@ -252,12 +253,27 @@ function Dial({ date, onChange }: { date: number; onChange: (date: number) => vo
   );
 }
 
+/** The same waves as in 3D, standing still. The front row is see-through, because the blocks stand in it. */
+function Waves({ width, surface, rows, front = false }: { width: number; surface: number; rows: ReturnType<typeof seaFor>; front?: boolean }) {
+  return (
+    <svg className="absolute inset-0 h-full w-full">
+      <g transform={`translate(0 ${surface})`}>
+        {rows.toReversed().map(({ row, shade }) => (
+          <path key={shade} d={`M${outline(row, width)}V${front ? 2000 : 0}H-8z`} fill={shade} fillOpacity={front ? 0.4 : 1} stroke={color.paper} strokeWidth={front ? 2.5 : 1.5} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+const seaFor = (width: number) => rows(reachOf(width)).map((row, i) => ({ row, shade: css(shades[i]) }));
+
 /** Flat blocks first, so there is something to see at once. The 3D version replaces them when it is ready. */
-function Scene({ bars, left, surface, perPixel }: { bars: readonly Bar[]; left: number; surface: number; perPixel: number }) {
+function Scene({ bars, width, left, surface, perPixel }: { bars: readonly Bar[]; width: number; left: number; surface: number; perPixel: number }) {
   const still = usePrefersStill();
   const [ready, setReady] = useState(false);
   const [running, setRunning] = useState(true);
   const place = useRef<HTMLDivElement>(null);
+  const water = seaFor(width);
   useEffect(() => {
     const watch = new IntersectionObserver(([e]) => setRunning(e.isIntersecting));
     watch.observe(place.current!);
@@ -267,11 +283,12 @@ function Scene({ bars, left, surface, perPixel }: { bars: readonly Bar[]; left: 
     <div ref={place} aria-hidden className="absolute inset-0">
       {!ready && (
         <>
-          <div className="absolute inset-x-0 bottom-0 border-t-[1.5px] border-deep bg-shoal" style={{ top: surface }} />
+          <Waves width={width} surface={surface} rows={water.slice(1)} />
           {bars.map((b) => {
             const high = Math.abs(heightOf(b.gain, perPixel));
             return <div key={b.id} className={`absolute ${(b.gain ?? 0) < 0 ? "bg-deep/75" : "bg-sand"}`} style={{ left: left + b.x, width: b.width, height: high, top: (b.gain ?? 0) < 0 ? surface : surface - high }} />;
           })}
+          <Waves width={width} surface={surface} rows={water.slice(0, 1)} front />
         </>
       )}
       <Quietly>
