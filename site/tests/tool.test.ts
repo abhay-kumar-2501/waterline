@@ -148,6 +148,16 @@ describe("a loss in several accounts and files", () => {
   });
 });
 
+describe("a list of trades that names no account", () => {
+  const holdings = ['"Holdings as of October 30, 2026"', "Account Number,Account Name,Symbol,Quantity,Cost Basis,Date Acquired,Market Value", "1111-2222,Individual,NKE,100,14000,12/31/2021,3540"];
+  const c = fromFile(readStatement([holdings, ["Date,Action,Symbol,Quantity", "10/20/2026,Buy,NKE,40"]].map((t) => ({ rows: parseCsv(t.join("\n")) }))), "file-1", "Your file");
+  const notes = checks(c, startFor(c), saleOf(c, startFor(c)));
+  it("does not say whether the blocked loss is only delayed", () => {
+    expect(notes[0].text).toContain("For $4,184.00 of the loss, the files do not say what kind of account did the buying.");
+    expect(notes[0].text).not.toContain("only delayed");
+  });
+});
+
 describe("what to buy instead", () => {
   const sells = (...tickers: string[]) => new Set(tickers.map(groupOf));
   it("is never something sold at a loss on the same day", () => {
