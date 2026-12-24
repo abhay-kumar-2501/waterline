@@ -108,7 +108,7 @@ function Planned({ wanted }: { wanted: PlanInput }) {
           <div className={`space-y-12 ${waiting}`}>
             {taxed && (
               <Figure
-                title={plan.total < 0 ? `The sales take ${dollars(-plan.total)} off the tax in all` : `Tax added by the sales, ${dollars(plan.total)} in all`}
+                title={isLess(plan.total) ? `The sales take ${dollars(-plan.total)} off the tax in all` : `Tax added by the sales, ${dollars(plan.total)} in all`}
                 note={`${atOnce > 0 ? "The dashed outline is the tax if everything moved this year. " : ""}Drag the limit up or down${move.lastWages <= plan.years.at(-1)!.year ? ", or move the year in which the wages stop" : ""}.`}
               >
                 <TaxYears from={input.from} plan={plan} atOnce={atOnce} limit={move.limit} most={most} onLimit={(limit) => setMove({ limit })} lastWages={move.lastWages} onLastWages={(lastWages) => setMove({ lastWages })} />
@@ -183,18 +183,21 @@ const misplaced = (input: PlanInput, y: PlanYear) => Math.round((1 - y.placed) *
 /** The planner places no sale under $2,500, and whole shares never add up to a goal exactly. In a small portfolio what is left over is a larger part of it. */
 const isSettled = (input: PlanInput, y: PlanYear) => isDone(y) || misplaced(input, y) < Math.min(2_500_00, investedIn(input) / 20);
 
+/** Whether the tax goes down by something that shows in whole dollars. */
+const isLess = (added: number) => added <= -50;
+
 /** What one date does, in a line. */
 function after(input: PlanInput, y: PlanYear): string {
   if (!moves(y)) return isSettled(input, y) ? "nothing left to do" : "no trades";
-  return `${y.added < 0 ? `${dollars(-y.added)} less tax` : `${dollars(y.added)} of tax`}, ${percent(y.placed, 1)} in place afterwards`;
+  return `${isLess(y.added) ? `${dollars(-y.added)} less tax` : `${dollars(y.added)} of tax`}, ${percent(y.placed, 1)} in place afterwards`;
 }
 
 function answer(input: PlanInput, plan: Solved, atOnce: number): string {
   const done = plan.years.find((y) => isSettled(input, y));
   const end = plan.years.at(-1)!;
   if (done && !plan.years.some(moves)) return "Everything is already in place";
-  if (!done) return `${percent(Math.min(0.99, end.placed))} of the money is in place by ${end.year}, within ${dollars(input.limit)} of tax a year`;
-  const tax = plan.total > 0 ? `for ${dollars(plan.total)} of tax` : plan.total < 0 ? `with ${dollars(-plan.total)} less tax to pay` : "without any tax";
+  if (!done) return `${percent(Math.min(0.99, end.placed))} of the money is in place by ${end.year}, ${input.limit ? `within ${dollars(input.limit)} of tax a year` : "without more tax in any year"}`;
+  const tax = plan.total >= 50 ? `for ${dollars(plan.total)} of tax` : isLess(plan.total) ? `with ${dollars(-plan.total)} less tax to pay` : "without any tax";
   return `Everything${isDone(done) ? "" : ` but ${dollars(misplaced(input, done))}`} is in place by ${longDate(done.on)}, ${tax}${done !== plan.years[0] && plan.total >= 0 && atOnce > plan.total ? ` instead of ${dollars(atOnce)} at once` : ""}`;
 }
 

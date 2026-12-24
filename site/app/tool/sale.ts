@@ -1,13 +1,13 @@
 /** Selling losing purchases for one client: what blocks a loss, where each dollar of it goes, what to buy instead and what to check first. */
 import { jobFund } from "../data/names.ts";
 import { SWAPS, type Swap } from "../data/swaps.ts";
-import { iso, longTermFrom, WASH_DAYS, yearOf, type Day } from "../engine/dates.ts";
+import { iso, WASH_DAYS, yearOf, type Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
-import { extraLater, freeProfit, harvest, type Harvest } from "../engine/harvest.ts";
-import { clearDay, worthOf, type Lot, type Purchase } from "../engine/lots.ts";
+import { extraLater, harvest, type Harvest } from "../engine/harvest.ts";
+import { clearDay, type Lot, type Purchase } from "../engine/lots.ts";
 import { nameOf, TODAY } from "../engine/market.ts";
 import { groupOf } from "../engine/same.ts";
-import type { Return } from "../engine/tax.ts";
+import { untaxedProfit } from "../engine/scan.ts";
 import { capital, dollars, dollarsAndCents, inText, inWords, list, longDate, monthDay, plural } from "../format.ts";
 import { isUndated, isUnsure, losing, now, saleDays, SHARE, type Client, type Work } from "./client.ts";
 import { unseen } from "./reading.ts";
@@ -152,17 +152,9 @@ export function checks(c: Client, { year, on, ticked }: Pick<Work, "year" | "on"
       text: `Nobody on this tax return may buy the same thing back for ${WASH_DAYS} days, in any account. Switch automatic reinvesting off first. Another fund on the same index counts as the same thing.`,
     });
   if (c.file) out.push({ about: "Other accounts", text: unseen(c.file.statement, c.cash) });
-  const room = roomAtZero(c, year);
-  if (room) out.push({ about: "Profit at 0%", text: `Before any losses, this year has room for ${dollars(room)} of long-term profit without more federal tax. Selling winners up to that and buying them back raises their cost for free. The profit still counts as income, which can raise state tax and the price of health insurance.` });
+  // The page about the client shows the same amount.
+  const room = untaxedProfit(year, c.lots, saleDays(c)[0]);
+  if (room >= 50) out.push({ about: "Profit at 0%", text: `Before any losses, this year has room for ${dollars(room)} of long-term profit without more federal tax. Selling winners up to that and buying them back raises their cost for free. The profit still counts as income, which can raise state tax and the price of health insurance.` });
   out.push({ about: "Not included", text: "State tax. A real return can also differ by a few dollars, because below $100,000 of taxable income the tax is read from a printed table." });
   return out;
-}
-
-/** Long-term profit the client has and could take this year at no federal tax. Nothing when losses would be used up by it. */
-export function roomAtZero(c: Client, year: Return): number {
-  if (year.carriedShort || year.carriedLong || year.short < 0 || year.long < 0) return 0;
-  const [on] = saleDays(c);
-  const winners = sum(c.lots.filter((l) => on >= longTermFrom(l.bought)), (l) => Math.max(0, worthOf(l) - l.cost));
-  const room = Math.min(winners, freeProfit(year));
-  return room >= 1_000_00 ? room : 0;
 }
