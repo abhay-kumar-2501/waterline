@@ -376,7 +376,7 @@ def attempt(c, settings):
     case, n = c.case, len(c.days)
     s = pywraplp.Solver.CreateSolver("SCIP")
     s.SetSolverSpecificParametersAsString("limits/gap = 1e-7\n" + settings)
-    s.set_time_limit(int(os.environ.get("SECONDS_EACH", 20)) * 1000)
+    s.set_time_limit(20_000)
     amount = lambda most=s.infinity(): s.NumVar(0, most, "")
     falling = lambda first: [amount(first) for _ in range(n)]
     costs = []

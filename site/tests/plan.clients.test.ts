@@ -1,8 +1,8 @@
 import loadHighs from "highs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { anyFile, fileCase, largeFile, oddCases, sampleCase, type Case } from "../checks/clients.ts";
+import { anyFile, anyProfits, fileCase, largeFile, oddCases, sampleCase, type Case } from "../checks/clients.ts";
 import { start } from "../app/choices.ts";
-import { planFor, YEAR } from "../app/data/example.ts";
+import { PENSION, planFor, YEAR } from "../app/data/example.ts";
 import { day, iso, isTradingDay, WASH_DAYS, yearOf } from "../app/engine/dates.ts";
 import { sum } from "../app/engine/exact.ts";
 import { allAtOnce, atOnceIn, corners, findPlan, isDone, planFrom, returnFor, worthIn, type Plan, type PlanInput, type Trade } from "../app/engine/plan.ts";
@@ -163,6 +163,18 @@ describe("profits on what was bought within a year", () => {
       expect([i, first.holdings]).toEqual([i, expect.not.objectContaining({ [all[0].ticker]: expect.anything() })]);
       expect(sum(first.sold, (t) => t.shares)).toBe(sum(all, (l) => l.shares));
     }
+  });
+});
+
+describe("how far from the best a plan can be", () => {
+  it("does not grow because two proofs differ by a cent of rounding", () => {
+    const dice = generator(930_866);
+    const input = planFor({ finish: dice.whole(2026, 2031), limit: dice.whole(0, 60) * 1_000_00, lastWages: dice.whole(2026, 2031), pension: PENSION }, anyProfits(dice));
+    expect(makePlan(input).within).toBeLessThan(10_000_00);
+  });
+  it("is always a sum, also when the solver cannot finish a proof", () => {
+    const dice = generator(850_000 + 42 * 7919);
+    expect(makePlan(fileCase(anyFile(dice), dice).input).within).toBeLessThan(10_000_00);
   });
 });
 
