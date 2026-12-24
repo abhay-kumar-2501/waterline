@@ -1,9 +1,9 @@
-import { groupBy } from "es-toolkit";
+import { groupBy, partition } from "es-toolkit";
 import type { ReactNode } from "react";
 import { color } from "../design.ts";
 import { sum } from "../engine/exact.ts";
 import { nameOf } from "../engine/market.ts";
-import type { PlanInput, PlanYear } from "../engine/plan.ts";
+import type { LotSale, PlanInput, PlanYear } from "../engine/plan.ts";
 import { count, dollars, inText, list, shares } from "../format.ts";
 import { Table } from "./Table.tsx";
 
@@ -21,12 +21,16 @@ interface Row {
 export function Trades({ year }: { year: PlanYear }) {
   const month = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
   const monthOf = (day: number) => month.format(day * 86_400_000);
-  // A file does not always say when something was bought, and purchases that are put together are sold as one.
-  const from = ({ bought, of = [] }: PlanInput["lots"][number]) => {
-    if (of.length < 2) return bought ? ` from ${monthOf(bought)}` : "";
-    const [first, last] = [Math.min(...of.map((l) => l.bought)), Math.max(...of.map((l) => l.bought))];
+  /** How many shares of what was bought when. Purchases that are put together are one entry, and a file does not always say when something was bought. */
+  const whichOf = (sales: readonly LotSale[]) => {
+    const partsOf = ({ of = [] }: PlanInput["lots"][number]) => (of.length > 1 ? of : []);
+    const [grouped, alone] = partition(sales, (s) => partsOf(s.lot).length > 0);
+    const each = alone.map((s) => `${shares(s.shares)}${s.lot.bought ? ` from ${monthOf(s.lot.bought)}` : ""}`);
+    if (!grouped.length) return list(each);
+    const days = grouped.flatMap((s) => partsOf(s.lot).map((l) => l.bought));
+    const [first, last] = [Math.min(...days), Math.max(...days)];
     const when = !first ? "" : monthOf(first) === monthOf(last) ? ` in ${monthOf(first)}` : ` between ${monthOf(first)} and ${monthOf(last)}`;
-    return ` from ${count(of.length)} purchases${when}`;
+    return list([...each, `${shares(sum(grouped, (s) => s.shares))} from ${count(days.length)} purchases${when}`]);
   };
   const holding = (ticker: string) => (
     <>
@@ -37,7 +41,7 @@ export function Trades({ year }: { year: PlanYear }) {
   const sold = Object.entries(kinds).map(([id, all]): Row => ({
     id,
     name: holding(all[0].ticker),
-    which: list(all.map((s) => `${shares(s.shares)}${from(s.lot)}`)),
+    which: whichOf(all),
     value: sum(all, (s) => s.value),
     gain: sum(all, (s) => s.gain),
   }));

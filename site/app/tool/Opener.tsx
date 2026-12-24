@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { statementCsv } from "../data/statement.ts";
 import { dollars } from "../format.ts";
-import { prepare, readFiles, readText } from "../privacy/read-file.ts";
+import { readFiles, readText } from "../privacy/read-file.ts";
 import { Unreadable, type Statement } from "../privacy/statement-file.ts";
 import { total, type Client } from "./client.ts";
 import { Field, Fields } from "./Fields.tsx";
@@ -26,8 +26,6 @@ export function Opener({ files, current }: { files: readonly Client[]; current: 
   const picker = useRef<HTMLInputElement>(null);
   const here = useRef(false);
   useEffect(() => {
-    // The PDF reader and the pages that show the answer, so that all of it works with the network switched off.
-    for (const load of [prepare, () => import("./Losses.tsx"), () => import("./Cash.tsx"), () => import("./Plan.tsx"), () => import("./Funds.tsx")]) void load().catch(() => {});
     here.current = true;
     return () => void (here.current = false);
   }, []);

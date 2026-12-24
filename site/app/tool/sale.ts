@@ -8,9 +8,9 @@ import { clearDay, type Lot, type Purchase } from "../engine/lots.ts";
 import { nameOf, TODAY } from "../engine/market.ts";
 import { groupOf } from "../engine/same.ts";
 import { untaxedProfit } from "../engine/scan.ts";
-import { capital, dollars, dollarsAndCents, inText, inWords, list, longDate, monthDay, plural } from "../format.ts";
+import { capital, dollars, dollarsAndCents, inText, inWords, list, monthDay, plural } from "../format.ts";
 import { isUndated, isUnsure, losing, now, saleDays, SHARE, type Client, type Work } from "./client.ts";
-import { oldestPrices, unseen } from "./reading.ts";
+import { oldPrices, unseen } from "./reading.ts";
 
 /** The tax year a sale counts for. */
 export const taxYearOf = (c: Client): number => yearOf(saleDays(c)[0]);
@@ -134,7 +134,8 @@ export function checks(c: Client, { year, on, ticked }: Pick<Work, "year" | "on"
   const unsure = tickersOf(sold).filter((t) => isUnsure(c, t, on));
   if (unsure.length)
     out.push({ about: "Not in the file", text: `For ${named(unsure)}, the file does not say when every share was bought. Check that none came within ${WASH_DAYS} days of the sale.` });
-  if (c.file && today - oldestPrices(c) > 7) out.push({ about: "Old prices", text: `The prices are from ${longDate(oldestPrices(c))}. Read a newer file before placing these orders.` });
+  const old = oldPrices(c, today);
+  if (old) out.push({ about: "Old prices", text: old });
   if (taxYearOf(c) !== yearOf(TODAY)) out.push({ about: "Another year", text: `The tax is worked out with the federal rules for ${yearOf(TODAY)}, not with those for ${taxYearOf(c)}.` });
   if (sold.length)
     out.push({
