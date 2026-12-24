@@ -11,7 +11,7 @@ import { ScaleBar } from "./ScaleBar.tsx";
 
 const FROM = day("2026-08-25");
 const TO = day("2027-01-31");
-/** When they could sell: from the day of the prices to the end of the tax year. */
+/** When a sale is possible: from the day of the prices to the end of the tax year. */
 const FIRST = day("2026-09-30");
 const LAST = day("2026-12-31");
 export const SALES = [FIRST, LAST] as const;

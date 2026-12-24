@@ -269,8 +269,8 @@ function Later({ h, year, clean }: { h: Harvest; year: Return; clean: Harvest })
       <Split>
         <div>
           <Say>
-            When your wages stop, a pension will pay you{" "}
-            <Num label="Pension in a year" value={move.pension} onChange={(pension) => choose({ move: { ...move, pension } })} min={0} max={300_000_00} step={1_000_00} bigStep={10_000_00} unit={100} format={dollars} /> a year.
+            In a year without wages, a pension will pay you{" "}
+            <Num label="Pension in a year" value={move.pension} onChange={(pension) => choose({ move: { ...move, pension } })} min={0} max={300_000_00} step={1_000_00} bigStep={10_000_00} unit={100} format={dollars} />.
           </Say>
           <Prose>
             <p>{likeNow(h, again, year, owedLater(clean, year) < clean.saved + SAME)}</p>
@@ -315,7 +315,7 @@ const WHY_MORE = {
 
 /** What a sale in a year like this one would cost, and why it can be more than was saved. */
 function likeNow(h: Harvest, owed: number, year: Return, blockedIsWhy: boolean): string {
-  const when = "Say you sell once you have held them for more than a year. In a year like this one";
+  const when = "Say you sell the new shares after more than a year. In a year like this one";
   if (!owed) return `${when} nothing would be due, because the extra profit would be taxed at 0%.`;
   if (h.saved < SAME) return `${when} ${dollars(owed)} would be due, although selling now saves nothing.`;
   if (owed <= h.saved - SAME) return `${when} ${dollars(owed)} of the ${dollars(h.saved)} would come due. That much was only postponed, like a loan from the government without interest. The rest is saved for good.`;
@@ -328,7 +328,7 @@ function likeNow(h: Harvest, owed: number, year: Return, blockedIsWhy: boolean):
 /** What it would cost once the wages have stopped, all at once or a little each year. */
 function withoutWages(owed: number, extra: number, free: number): string {
   if (free < 1_000_00) return `With that much pension almost no profit falls under the 0% rate, and ${dollars(owed)} would be due even in a year without wages.`;
-  const first = `Once your wages have stopped, the first ${dollars(free)} of profit in a year is taxed at 0%.`;
+  const first = `Without wages, the first ${dollars(free)} of profit in a year is taxed at 0%.`;
   return `${first} ${owed > 0 ? `Selling everything in one such year would cost ${dollars(owed)}, and spread over ${plural(Math.ceil(extra / free), "year")} no federal tax is due at all.` : "No federal tax would be due on it at all."} ${STILL_INCOME}`;
 }
 
@@ -356,7 +356,7 @@ function outcome(h: Harvest, year: Return, few: number): string {
   const ticked = `Selling the ${h.sold.length === 1 ? "one that is ticked" : `${inWords(h.sold.length)} that are ticked`}`;
   if (!h.counted) return `${ticked} saves nothing, because the whole loss is blocked on the date chosen below.`;
   const blocked = h.blocked > 0 ? `Another ${dollars(h.blocked)} is blocked, as the next section shows. ` : "";
-  const waits = `${blocked}The other ${dollars(h.left)} waits for later years. It cancels the next profit you take, and until then it can take ${dollars(LOSS_LIMIT * 100)} a year off ${year.wages ? "your wages" : "other income"}. Whatever is still unused when its owner dies is lost.`;
+  const waits = `${blocked}The other ${dollars(h.left)} waits for later years. It cancels the next profit you take, and until then it can take ${dollars(LOSS_LIMIT * 100)} a year off ${year.wages ? "your wages" : "other income"}. Whatever you have not used when you die is lost.`;
   if (h.saved > 0) {
     const enough = `That takes only ${dollars(h.counted - h.left)} of the ${dollars(h.losses)} in losses, because ${year.short + year.long ? "once the profit is cancelled" : "with no profit to cancel"}, no more than ${dollars(LOSS_LIMIT * 100)} a year can come off ${year.wages ? "wages" : "other income"}.${few < h.sold.length ? ` The ${few > 1 ? `${inWords(few)} largest` : "largest one"} alone would save as much.` : ""}`;
     return `${ticked} cancels ${dollarsAndCents(h.saved)} of this year's tax. ${h.left > 0 ? `${enough} ${waits}` : h.blocked > 0 ? `This year uses up everything except the ${dollars(h.blocked)} that is blocked, as the next section shows.` : "This year uses up the whole loss."}`;

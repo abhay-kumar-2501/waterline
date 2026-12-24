@@ -1,7 +1,7 @@
 import { color, mark } from "./design.ts";
 
 const ABOUT =
-  "Waterline is an interactive website about the money a family's investments lose without anyone noticing: tax they could cancel, interest they never got, and one company hidden in several funds. Drag through seven years of real prices in 3D water, sell losses safely past the wash-sale rule, plan a move to a new portfolio under a yearly tax limit, compare funds, and take the names out of a brokerage statement. White like a nautical chart, with gold above the water and blue below. Also known as a tax-loss harvesting and wealth planning explainer.";
+  "Waterline shows how investments lose money without anyone noticing, and what to do about it. The website explains it with one example portfolio and seven years of real prices in 3D water: losses that cancel tax, cash that earns nothing, a move to a new mix of investments under a yearly tax limit, and companies hidden inside funds. The tool does the same work for a brokerage file or a sample client, and lists the trades to make. Files are read in the browser and never leave it.";
 
 /** The logo again, for the browser's tab. The ring is filled so that it shows up on a dark tab too. */
 const middle = mark.box / 2;

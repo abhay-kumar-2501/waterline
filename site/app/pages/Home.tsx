@@ -2,11 +2,11 @@ import { capital, dollars, inWords, percent, times } from "../format.ts";
 import { start } from "../choices.ts";
 import { wealth } from "../data/example.ts";
 import { atOnce, idle, largest, losers, openingPlan, today, usualRate } from "../engine/story.ts";
-import { type Section } from "../router.ts";
+import type { Section as SectionId } from "../router.ts";
 import { Opening } from "../scene/Opening.tsx";
-import { Arrow, frame } from "../ui/Page.tsx";
+import { Arrow, frame, Onward, Section } from "../ui/Page.tsx";
 
-const FINDINGS: { id: Section; name: string; finding: string; why: string }[] = [
+const FINDINGS: { id: SectionId; name: string; finding: string; why: string }[] = [
   {
     id: "tax-losses",
     name: "Tax losses",
@@ -17,25 +17,25 @@ const FINDINGS: { id: Section; name: string; finding: string; why: string }[] = 
     id: "idle-cash",
     name: "Idle cash",
     finding: `${dollars(idle.bills - idle.account)} of interest has slipped away since 2023`,
-    why: `Their brokerage pays almost nothing on uninvested money. Lent to the US government, it would have earned ${percent(usualRate, 1)} a year on average.`,
+    why: `The brokerage pays almost nothing on uninvested money. Lent to the US government, it would have earned ${percent(usualRate, 1)} a year on average.`,
   },
   {
     id: "big-moves",
     name: "Big moves",
-    finding: `Spreading their money out costs ${dollars(atOnce)} in tax today, or ${dollars(openingPlan.total)} if they take until ${start.move.finish}`,
-    why: "Too much of it sits in a few companies. Set the most tax they should pay in a year, and see what to sell when, down to the share. The losses and the cash above are already part of the plan.",
+    finding: `Spreading the money out costs ${dollars(atOnce)} in tax today, or ${dollars(openingPlan.total)} if it takes until ${start.move.finish}`,
+    why: "Too much of it sits in a few companies. Set the most tax to pay in a year, and see what to sell when, down to the share. The losses and the cash above are already part of the plan.",
   },
   {
     id: "inside-the-funds",
     name: "Inside the funds",
-    finding: `They own ${largest.name} ${times(largest.ways)}, and it is ${percent(largest.total / wealth)} of everything`,
+    finding: `${largest.name} turns up ${times(largest.ways)}, and it is ${percent(largest.total / wealth)} of everything`,
     why: `Once in shares, and ${times(largest.ways - 1)} inside funds, where it sits among many others. No statement adds that up. This page opens 29 funds, company by company.`,
   },
   {
     id: "privacy",
     name: "Privacy",
-    finding: "You were never told their name",
-    why: "Neither was Waterline. Watch it take the personal details out of a statement, or try one of your own, which never leaves your browser.",
+    finding: "Waterline was never told whose money this is",
+    why: "It has no need to know. Watch it take the personal details out of a brokerage statement, and see how little is kept.",
   },
 ];
 
@@ -60,6 +60,16 @@ export function Home() {
             </li>
           ))}
         </ul>
+        <Section
+          title="These pages explain. The tool does the work"
+          text={
+            <p>
+              Open a brokerage file, or one of 150 sample clients. Decide which losses to take, where the cash should go and how to make a
+              whole move over several years, then take the list of trades away.
+            </p>
+          }
+        />
+        <Onward to="tool">Open the tool</Onward>
       </section>
     </>
   );

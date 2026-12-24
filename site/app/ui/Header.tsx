@@ -2,6 +2,7 @@ import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { mark } from "../design.ts";
 import { SECTIONS, type Place } from "../router.ts";
+import { Arrow } from "./Page.tsx";
 
 const middle = mark.box / 2;
 export const Mark = ({ className = "size-7" }: { className?: string }) => (
@@ -26,8 +27,8 @@ export function Header({ place }: { place: Place }) {
             </a>
           ))}
         </nav>
-        <a href="#tool" className="ml-auto mr-5 text-small font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush md:ml-0 md:mr-0">
-          Open the tool
+        <a href="#tool" className="ml-auto mr-5 whitespace-nowrap text-small font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush max-[359px]:mr-3 md:ml-0 md:mr-0 md:pb-0.5">
+          Open <span className="max-[359px]:hidden">the </span>tool
         </a>
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Trigger className="-mr-2 px-2 py-2 text-small font-semibold md:hidden">Menu</Dialog.Trigger>
@@ -46,6 +47,9 @@ export function Header({ place }: { place: Place }) {
                   </a>
                 ))}
               </nav>
+              <a href="#tool" onClick={() => setOpen(false)} className="mt-6 flex items-center justify-between border-t-2 border-paper pt-6 text-title-phone font-[620] flared underline decoration-2 underline-offset-8">
+                Open the tool <Arrow className="w-10 shrink-0" />
+              </a>
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
