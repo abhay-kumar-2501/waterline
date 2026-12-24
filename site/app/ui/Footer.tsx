@@ -8,8 +8,8 @@ export const Footer = () => (
         <Mark /> Waterline
       </span>
       <p className="max-w-measure text-shoal">
-        The family is made up. Prices and fund holdings come from filings with the US Securities and Exchange Commission, up to September 30,
-        2026, and taxes follow the federal rules for 2026. This is a demonstration, not advice about your own taxes.
+        The example portfolio and the sample clients are made up. Prices and fund holdings come from filings with the US Securities and Exchange Commission, up to September 30,
+        2026, and taxes follow the federal rules for 2026. This is not advice about your own taxes.
       </p>
     </div>
   </footer>

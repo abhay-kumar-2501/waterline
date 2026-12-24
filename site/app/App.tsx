@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { usePlace, type Section } from "./router.ts";
+import { isTool, usePlace, type Section } from "./router.ts";
 import { Home } from "./pages/Home.tsx";
 import { Footer } from "./ui/Footer.tsx";
 import { Header } from "./ui/Header.tsx";
@@ -10,11 +10,18 @@ const PAGES: Record<Section, React.ComponentType> = {
   "big-moves": lazy(() => import("./pages/BigMoves.tsx")),
   "inside-the-funds": lazy(() => import("./pages/InsideTheFunds.tsx")),
   privacy: lazy(() => import("./pages/Privacy.tsx")),
-  "every-family": lazy(() => import("./pages/EveryFamily.tsx")),
 };
+const Tool = lazy(() => import("./tool/Tool.tsx"));
 
 export function App() {
   const place = usePlace();
+  if (isTool(place))
+    return (
+      <Suspense fallback={null}>
+        <Tool place={place} />
+        <Footer />
+      </Suspense>
+    );
   const Current = place === "home" ? Home : PAGES[place];
   return (
     <>

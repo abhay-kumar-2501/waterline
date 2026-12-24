@@ -6,19 +6,26 @@
  * full tax return, year by year, and only those exact figures are shown.
  */
 import type { Highs, VariableType } from "highs";
-import { day, longTermFrom, tradingDayFrom, yearOf, type Day } from "./dates.ts";
+import { day, longTermFrom, tradingDayFrom, WASH_DAYS, yearOf, type Day } from "./dates.ts";
 import { mulDiv, sum } from "./exact.ts";
-import { clearDay, valueOf, type Lot, type Purchase } from "./lots.ts";
-import { DATES, priceToday, worthOn } from "./market.ts";
+import { clearDay, type Lot, type Purchase } from "./lots.ts";
+import { jobFund } from "../data/names.ts";
+import { DATES, isPriced, isStock, priceToday, TICKERS, worthOn } from "./market.ts";
+import { groupOf } from "./same.ts";
 import { taxReturn, type Return, type Tax } from "./tax.ts";
 
 export interface PlanInput {
-  lots: readonly Lot[];
+  /** Purchases in accounts that are taxed. One marked `whole` stands for many small ones, and is sold at once or not at all. */
+  lots: readonly (Lot & { whole?: boolean; parts?: number })[];
+  /** What a brokerage file says some holdings are worth: cents for a number of shares. The rest have their price on September 30. */
+  prices?: Readonly<Record<string, { worth: number; shares: number }>>;
   /** Holdings in retirement accounts, where selling is not taxed. */
   retirement: readonly { ticker: string; shares: number }[];
   /** Uninvested money in the taxable account, and how much of it to keep. */
   cash: number;
   reserve: number;
+  /** Uninvested money inside retirement accounts. */
+  retirementCash?: number;
   /** This year's return before any more sales. Later years repeat it without this year's gains. */
   year: Return;
   recent: readonly Purchase[];
@@ -34,6 +41,9 @@ export interface PlanInput {
   /** The most tax the move may add to one year's bill, in cents. */
   limit: number;
 }
+
+/** What a reader decides about the plan. */
+export type Move = Pick<PlanInput, "finish" | "limit" | "lastWages" | "pension">;
 
 export interface Trade {
   ticker: string;
@@ -76,7 +86,7 @@ export interface Trades {
   retirementBuys: number[][];
 }
 
-/** How much more a holding has swung than the S&P 500 fund, from quarterly prices since 2019. At least 1. */
+/** How much more a holding has swung than the S&P 500 fund, from quarterly prices since 2019. At least 1. A company without prices here gets the middle of those that have some. */
 export const swing = (() => {
   const spread = (ticker: string) => {
     const worth = DATES.map((_, i) => worthOn(ticker, 1_000_000, i));
@@ -86,22 +96,40 @@ export const swing = (() => {
   };
   const known = new Map<string, number>();
   const base = spread("SPY");
+  // Mutual funds have five letters ending in X.
+  const guess = (ticker: string) => {
+    const like = jobFund(ticker);
+    return like ? spread(like) / base : /^[A-Z]{4}X$/.test(ticker) ? 1 : usual();
+  };
+  const usual = () => {
+    const all = TICKERS.filter(isStock).map((t) => spread(t) / base).sort((a, b) => a - b);
+    return all[Math.floor(all.length / 2)];
+  };
   return (ticker: string): number => {
-    if (!known.has(ticker)) known.set(ticker, Math.max(1, spread(ticker) / base));
+    if (!known.has(ticker)) known.set(ticker, Math.max(1, isPriced(ticker) ? spread(ticker) / base : guess(ticker)));
     return known.get(ticker)!;
   };
 })();
 
-const worth = (ticker: string, shares: number) => valueOf(shares, priceToday(ticker));
+/** What a number of shares is worth, in cents. */
+export function worthIn(input: PlanInput, ticker: string, shares: number): number {
+  const known = input.prices?.[ticker];
+  return known ? mulDiv(shares, known.worth, known.shares) : mulDiv(shares, priceToday(ticker), 1000);
+}
+/** Whether a purchase is under water. */
+const isLosing = (input: PlanInput, l: Lot): boolean => worthIn(input, l.ticker, l.shares) < l.cost;
+
+/** Uninvested money in all accounts. */
+export const allCash = (input: PlanInput): number => input.cash + (input.retirementCash ?? 0);
 
 /** Everything the plan can invest: all accounts, without the money kept aside. */
 export const investedIn = (input: PlanInput): number =>
-  sum(input.lots, (l) => worth(l.ticker, l.shares)) + sum(input.retirement, (h) => worth(h.ticker, h.shares)) + input.cash - input.reserve;
+  sum(input.lots, (l) => worthIn(input, l.ticker, l.shares)) + sum(input.retirement, (h) => worthIn(input, h.ticker, h.shares)) + allCash(input) - input.reserve;
 
 /** Every holding before the plan starts, in all accounts together. */
 export function holdingsNow(input: PlanInput): Record<string, number> {
-  const held: Record<string, number> = { CASH: input.cash };
-  for (const x of [...input.lots, ...input.retirement]) held[x.ticker] = (held[x.ticker] ?? 0) + worth(x.ticker, x.shares);
+  const held: Record<string, number> = { CASH: allCash(input) };
+  for (const x of [...input.lots, ...input.retirement]) held[x.ticker] = (held[x.ticker] ?? 0) + worthIn(input, x.ticker, x.shares);
   return held;
 }
 
@@ -169,12 +197,14 @@ export function rateSteps(base: Return, most: number): { from: number; to: numbe
   return steps;
 }
 
-/** Trading days for each year: once this year's blocks have cleared, then early every January. */
+/** Trading days for each year: once this year's blocks have cleared, then early every January, but never so soon after the last that a purchase could block a loss. */
 export function tradeDays(input: PlanInput): Day[] {
-  const losing = [...new Set(input.lots.filter((l) => valueOf(l.shares, priceToday(l.ticker)) < l.cost).map((l) => l.ticker))];
-  const first = Math.max(tradingDayFrom(input.from), ...losing.map((t) => clearDay(t, input.from, input.recent)));
+  const losing = [...new Set(input.lots.filter((l) => isLosing(input, l)).map((l) => l.ticker))];
+  // Losses that stay blocked until next year do not hold up the rest of this one.
+  const clear = losing.map((t) => clearDay(t, input.from, input.recent)).filter((d) => yearOf(d) === yearOf(input.from));
+  const first = Math.max(tradingDayFrom(input.from), ...clear);
   const years = input.finish - yearOf(input.from);
-  return [first, ...Array.from({ length: years }, (_, i) => tradingDayFrom(day(`${yearOf(input.from) + i + 1}-01-02`)))];
+  return [first, ...Array.from({ length: years }, (_, i) => tradingDayFrom(Math.max(day(`${yearOf(input.from) + i + 1}-01-02`), first + WASH_DAYS + 1)))];
 }
 
 /** Smaller trades than this, in dollars, are not worth placing. A small sale must still be able to pay for a purchase. */
@@ -195,6 +225,9 @@ export const BONDS = "IUSB";
 const WHOLE_OR_NONE: VariableType = 3;
 /** Each step may stop this close to its own best answer, in dollars misplaced for a year. */
 const CLOSE = 100;
+
+/** Very large holdings are traded ten, a hundred or more shares at a time, because the solver only counts to 100,000. */
+const blockOf = (shares: number): number => 10 ** Math.max(0, Math.ceil(Math.log10(shares / 90_000)));
 
 type Term = [variable: number, factor: number];
 
@@ -265,7 +298,10 @@ export function unpack(input: PlanInput, packed: readonly number[]): Trades {
 /** The best trades the solver can find, and how far from perfect they could be. */
 export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; within: number } {
   const days = tradeDays(input);
-  const price = (t: string) => priceToday(t) / 100;
+  const price = (t: string) => {
+    const known = input.prices?.[t];
+    return known ? (known.worth * 10) / known.shares : priceToday(t) / 100;
+  };
   const bases = days.map((_, k) => returnFor(input, yearOf(input.from) + k));
 
   const invested = investedIn(input);
@@ -286,8 +322,9 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
       continue;
     }
     const over = years.findIndex((y, k) => y.added > limitAfter(years[k - 1]));
-    if (over < 0 || attempt++ > 5) return found;
-    trim[over] += 100;
+    if (over < 0 || attempt++ > 12) return found;
+    // Parts of a share go with the last whole one, and the solver does not see them. A profit is taxed at 15% or more there.
+    trim[over] += Math.max(100, 8 * (years[over].added - limitAfter(years[over - 1])));
   }
 
   /** Once everything is in place, small corrections are only worth making when they cost no tax. */
@@ -308,25 +345,31 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
     const years = span.map((k) => (k + 1 < days.length ? (days[k + 1] - days[k]) / 365 : 1));
 
     // Shares sold in each year, and shares left after it: nothing, or enough to be worth keeping.
-    const selling = ({ ticker, shares }: { ticker: string; shares: number }, may = (_: Day) => true) => {
-      const all = Math.floor(shares / 1000);
-      const sell = m.counts(days.map((on) => (may(on) ? all : 0)), price(ticker), SMALLEST.sale);
-      const left = m.counts(days.map(() => all), price(ticker), SMALLEST.sale, true);
+    const selling = ({ ticker, shares, whole = false }: { ticker: string; shares: number; whole?: boolean }, may = (_: Day) => true) => {
+      const full = whole ? 1 : Math.floor(shares / 1000);
+      const block = blockOf(full);
+      const all = Math.floor(full / block);
+      const each = whole ? price(ticker) * (shares / 1000) : price(ticker) * block;
+      const sell = m.counts(days.map((on) => (may(on) ? all : 0)), each, SMALLEST.sale);
+      const left = m.counts(days.map(() => all), each, SMALLEST.sale, true);
       for (const k of span) m.row(k ? 0 : all, [[left[k], 1], [sell[k], 1], ...(k ? [[left[k - 1], -1] as Term] : [])], k ? 0 : all);
-      return { ticker, sell, left };
+      return { ticker, each, block, full, sell, left };
     };
-    // Nothing is sold at a short-term gain.
+    // Nothing is sold at a short-term gain, or at a loss that is still blocked.
     const lots = input.lots.map((l) => {
-      const gain = price(l.ticker) - l.cost / 100 / (l.shares / 1000);
-      return { l, gain, ...selling(l, (on) => gain <= 0 || on >= longTermFrom(l.bought)) };
+      const clear = isLosing(input, l) ? clearDay(l.ticker, input.from, input.recent) : longTermFrom(l.bought);
+      const pieces = selling(l, (on) => on >= clear);
+      const count = l.whole ? 1 : l.shares / 1000 / pieces.block;
+      return { l, count, gain: pieces.each - l.cost / 100 / count, ...pieces };
     });
     const kept = input.retirement.map((h) => selling(h));
-    const most = (t: string) => Math.ceil(target(t) / 100 / price(t)) + 1;
-    const buying = () => Object.fromEntries(goalFunds.map((t) => [t, m.counts(days.map(() => most(t)), price(t), SMALLEST.purchase)]));
+    const block = Object.fromEntries(goalFunds.map((t) => [t, blockOf(target(t) / 100 / price(t))]));
+    const most = (t: string) => Math.ceil(target(t) / 100 / price(t) / block[t]) + 1;
+    const buying = () => Object.fromEntries(goalFunds.map((t) => [t, m.counts(days.map(() => most(t)), price(t) * block[t], SMALLEST.purchase)]));
     const buys = buying();
     const retirementBuys = buying();
 
-    // A fund is not sold and bought back on the same date. It would undo a loss, and gain nothing otherwise. The proof
+    // A fund is not sold and bought back on the same date, nor is one that counts as the same. It would undo a loss, and gain nothing otherwise. The proof
     // leaves plans free to do it, through the variable that is taken away when a year's turn comes.
     const swaps: { sold: number; anyway: number; year: number }[] = [];
     const never = (year: number, sales: number[], bought: number[], most: number) => {
@@ -339,20 +382,20 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
     };
     for (const t of goalFunds) {
       for (const k of span) {
-        const sales = (from: typeof kept) => from.filter((x) => x.ticker === t).map((x) => x.sell[k]);
+        const sales = (from: typeof kept) => from.filter((x) => groupOf(x.ticker) === groupOf(t)).map((x) => x.sell[k]);
         never(k, sales(lots), [buys[t][k], retirementBuys[t][k]], 2 * most(t));
         never(k, sales(kept), [retirementBuys[t][k]], most(t));
       }
     }
     if (strict) {
-      for (const [old, job] of Object.entries(input.alike)) {
+      for (const [old, job] of Object.entries(input.alike).filter(([, job]) => job in input.goal)) {
         for (const k of span) never(k, kept.filter((x) => x.ticker === old).map((x) => x.sell[k]), [retirementBuys[job][k]], most(job));
       }
     }
 
     /** The most that could ever be carried forward. */
     const allLosses =
-      1 + (input.year.carriedShort + input.year.carriedLong + Math.max(0, -input.year.short - input.year.long)) / 100 + sum(lots, (x) => Math.max(0, -x.gain) * (x.l.shares / 1000));
+      1 + (input.year.carriedShort + input.year.carriedLong + Math.max(0, -input.year.short - input.year.long)) / 100 + sum(lots, (x) => Math.max(0, -x.gain) * x.count);
     const netting: { gain: number; most: number; used: number; carriedOut: number; losing: number; carrying: number }[] = [];
     let carriedIn: number | undefined;
     const cash: number[] = [];
@@ -361,10 +404,10 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
       // Each account pays for its own purchases. Money left uninvested counts as misplaced.
       const pay = (account: number[], opening: number, least: number, sales: Term[], bought: typeof buys) => {
         account.push(m.variable(least, INF, { cost: years[k] }));
-        m.row(k ? 0 : opening, [[account[k], 1], ...(k ? [[account[k - 1], -1] as Term] : []), ...sales, ...goalFunds.map((t): Term => [bought[t][k], price(t)])], k ? 0 : opening);
+        m.row(k ? 0 : opening, [[account[k], 1], ...(k ? [[account[k - 1], -1] as Term] : []), ...sales, ...goalFunds.map((t): Term => [bought[t][k], price(t) * block[t]])], k ? 0 : opening);
       };
-      pay(cash, input.cash / 100, input.reserve / 100, lots.map((x) => [x.sell[k], -price(x.ticker)]), buys);
-      pay(retirementCash, 0, 0, kept.map((x) => [x.sell[k], -price(x.ticker)]), retirementBuys);
+      pay(cash, input.cash / 100, input.reserve / 100, lots.map((x) => [x.sell[k], -x.each]), buys);
+      pay(retirementCash, (input.retirementCash ?? 0) / 100, 0, kept.map((x) => [x.sell[k], -x.each]), retirementBuys);
 
       // Gains less losses, less losses carried in, is a taxable gain, or a loss of which $3,000 a year is used.
       const base = bases[k];
@@ -390,8 +433,8 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
       /** What does one job after this year's trades, with the sign turned around. */
       const until = span.slice(0, k + 1);
       const held = (job: string, from: typeof kept, bought: typeof buys): Term[] => [
-        ...from.filter((x) => jobOf(input, x.ticker) === job).map((x): Term => [x.left[k], -price(x.ticker)]),
-        ...(goalFunds.includes(job) ? until.map((j): Term => [bought[job][j], -price(job)]) : []),
+        ...from.filter((x) => jobOf(input, x.ticker) === job).map((x): Term => [x.left[k], -x.each]),
+        ...(goalFunds.includes(job) ? until.map((j): Term => [bought[job][j], -price(job) * block[job]]) : []),
       ];
       // Money above its target is in the wrong place. A jumpier holding weighs more.
       for (const job of jobs) {
@@ -418,15 +461,20 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
         matrix: { format: "csr", numRows: m.rowLower.length, numCols: m.cost.length, starts: m.starts, indices: m.at, values: m.values },
       },
       (solver) => {
-        // The solver's presolve now and then calls a possible step impossible, so it gets a second try without it.
+        // The solver's presolve now and then calls a possible step impossible, or gives up, so it gets a second try without it.
         const run = (): Float64Array => {
           for (const presolve of ["choose", "off"]) {
             solver.options.set({ presolve });
-            solver.run({
-              [highs.constants.callbackType.mipInterrupt]: ({ data, interrupt }) => {
-                if (data.mip_total_lp_iterations! > WORK && data.mip_primal_bound! < INF) interrupt();
-              },
-            });
+            try {
+              solver.run({
+                [highs.constants.callbackType.mipInterrupt]: ({ data, interrupt }) => {
+                  if (data.mip_total_lp_iterations! > WORK && data.mip_primal_bound! < INF) interrupt();
+                },
+              });
+            } catch (e) {
+              if (presolve === "off") throw e;
+              continue;
+            }
             if (Number(solver.info.get("primal_solution_status")) === 2) return Float64Array.from(solver.getSolution().colValue);
           }
           throw new Error("No plan was found.");
@@ -435,12 +483,15 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
 
         // First with fractions of a share and trades of any size. No real plan can beat this one, so it proves the bound.
         // A year nets its gains against its losses. That yes-or-no choice is only enforced where a year needs it.
-        const whole = (series: number[]) => series.map((v) => Math.round(x[v]));
+        const whole = (series: number[], block: number) => series.map((v) => Math.round(x[v]) * block);
+        /** The last block to go takes what is left over with it. */
+        const sold = ({ sell, left, block, full }: (typeof kept)[number]) =>
+          whole(sell, block).map((n, k) => (block > 1 && n && !Math.round(x[left[k]]) ? n + (full % block) : n));
         const trades = (): Trades => ({
-          lots: lots.map((l) => whole(l.sell)),
-          buys: goalFunds.map((t) => whole(buys[t])),
-          retirementSells: kept.map((h) => whole(h.sell)),
-          retirementBuys: goalFunds.map((t) => whole(retirementBuys[t])),
+          lots: lots.map(sold),
+          buys: goalFunds.map((t) => whole(buys[t], block[t])),
+          retirementSells: kept.map(sold),
+          retirementBuys: goalFunds.map((t) => whole(retirementBuys[t], block[t])),
         });
         const wrong = (x: ArrayLike<number>) =>
           netting.filter((y) => (x[y.gain] > 0.5 && x[y.used] + x[y.carriedOut] > 0.5) || (x[y.carriedOut] > 0.5 && x[y.used] < 2999.5));
@@ -509,29 +560,38 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
 
 /** Works out every year from the share counts alone, in exact cents. */
 function replay(input: PlanInput, trades: Trades): PlanYear[] {
+  const worth = (ticker: string, shares: number) => worthIn(input, ticker, shares);
+  /** So many whole shares, or everything when less than one share would be left. */
+  const taken = (shares: number, left: number) => (shares && left - shares < 1000 ? left : shares);
   const left = input.lots.map((l) => ({ shares: l.shares, cost: l.cost }));
+  const inside = input.retirement.map((h) => h.shares);
   const held = new Map<string, number>();
   const add = (t: string, shares: number) => held.set(t, (held.get(t) ?? 0) + shares);
   for (const x of [...input.lots, ...input.retirement]) add(x.ticker, x.shares);
-  let cash = input.cash;
+  let cash = allCash(input);
   let carriedShort = 0;
   let carriedLong = 0;
 
   return tradeDays(input).map((on, k) => {
     const sold: LotSale[] = [];
     input.lots.forEach((lot, i) => {
-      const shares = trades.lots[i][k] * 1000;
+      const shares = lot.whole && trades.lots[i][k] ? lot.shares : taken(trades.lots[i][k] * 1000, left[i].shares);
       if (!shares) return;
       const cost = shares === left[i].shares ? left[i].cost : mulDiv(lot.cost, shares, lot.shares);
       left[i] = { shares: left[i].shares - shares, cost: left[i].cost - cost };
       const value = worth(lot.ticker, shares);
       sold.push({ lot, ticker: lot.ticker, shares, value, gain: value - cost });
     });
-    const each = (tickers: string[], rows: number[][]): Trade[] =>
-      tickers.map((ticker, i) => ({ ticker, shares: rows[i][k] * 1000, value: worth(ticker, rows[i][k] * 1000) })).filter((t) => t.shares > 0);
     const goalFunds = Object.keys(input.goal);
-    const bought = each(goalFunds, trades.buys);
-    const retirement = { sold: each(input.retirement.map((h) => h.ticker), trades.retirementSells), bought: each(goalFunds, trades.retirementBuys) };
+    const buying = (rows: number[][]): Trade[] =>
+      goalFunds.map((ticker, i) => ({ ticker, shares: rows[i][k] * 1000, value: worth(ticker, rows[i][k] * 1000) })).filter((t) => t.shares > 0);
+    const bought = buying(trades.buys);
+    const goes = input.retirement.map(({ ticker }, i): Trade => {
+      const shares = taken(trades.retirementSells[i][k] * 1000, inside[i]);
+      inside[i] -= shares;
+      return { ticker, shares, value: worth(ticker, shares) };
+    });
+    const retirement = { sold: goes.filter((t) => t.shares > 0), bought: buying(trades.retirementBuys) };
     for (const t of [...sold, ...retirement.sold]) {
       add(t.ticker, -t.shares);
       cash += t.value;
@@ -566,7 +626,7 @@ export const allAtOnce = (input: PlanInput): number => atOnceIn(input).total - t
 
 /** This year's whole tax return if everything moves at once. */
 export function atOnceIn(input: PlanInput): Tax {
-  const gainOf = (l: Lot) => worth(l.ticker, l.shares) - l.cost;
+  const gainOf = (l: Lot) => worthIn(input, l.ticker, l.shares) - l.cost;
   const sold = input.lots.filter((l) => !(l.ticker in input.goal) && (!(jobOf(input, l.ticker) in input.goal) || gainOf(l) < 0));
   const base = returnFor(input, yearOf(input.from));
   const [on] = tradeDays(input);

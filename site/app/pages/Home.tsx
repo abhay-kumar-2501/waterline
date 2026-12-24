@@ -1,7 +1,6 @@
 import { capital, dollars, inWords, percent, times } from "../format.ts";
 import { start } from "../choices.ts";
-import { FAMILIES } from "../data/families.ts";
-import { wealth } from "../data/family.ts";
+import { wealth } from "../data/example.ts";
 import { atOnce, idle, largest, losers, openingPlan, today, usualRate } from "../engine/story.ts";
 import { type Section } from "../router.ts";
 import { Opening } from "../scene/Opening.tsx";
@@ -37,12 +36,6 @@ const FINDINGS: { id: Section; name: string; finding: string; why: string }[] = 
     name: "Privacy",
     finding: "You were never told their name",
     why: "Neither was Waterline. Watch it take the personal details out of a statement, or try one of your own, which never leaves your browser.",
-  },
-  {
-    id: "every-family",
-    name: "Every family",
-    finding: `${FAMILIES} families, checked before you finish this sentence`,
-    why: "The list an advisor would want in the morning: who has something to gain, how much, and from which day.",
   },
 ];
 

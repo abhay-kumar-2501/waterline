@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HOLDINGS } from "../app/data/family.ts";
+import { HOLDINGS } from "../app/data/example.ts";
 import { idleCash, yearAhead } from "../app/engine/cash.ts";
 import { compare, companyName, FUNDS, lookThrough } from "../app/engine/funds.ts";
 import { DATES, priceToday, TICKERS } from "../app/engine/market.ts";

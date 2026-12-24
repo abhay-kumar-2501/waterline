@@ -1,12 +1,12 @@
 import loadHighs from "highs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { start } from "../app/choices.ts";
-import { GOAL, PENSION, planFor, YEAR, type Move } from "../app/data/family.ts";
+import { GOAL, PENSION, planFor, YEAR } from "../app/data/example.ts";
 import library from "../app/data/plans.json" with { type: "json" };
 import { iso, WASH_DAYS } from "../app/engine/dates.ts";
 import { FIRST, LAST, LIMITS, lookUp } from "../app/engine/library.ts";
 import type { Status } from "../app/engine/law.ts";
-import { findPlan, planFrom, returnFor, type PlanInput, type Trade } from "../app/engine/plan.ts";
+import { findPlan, planFrom, returnFor, type Move, type PlanInput, type Trade } from "../app/engine/plan.ts";
 import { heaviest, medicare, premiumsAfter } from "../app/engine/reasons.ts";
 import { groupOf } from "../app/engine/same.ts";
 import { stages } from "../app/engine/stages.ts";

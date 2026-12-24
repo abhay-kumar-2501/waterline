@@ -1,7 +1,8 @@
 import { create } from "zustand";
-import { CASH, CASH_RATE, CASH_SINCE, LOTS, PENSION, worthToday, YEAR, type Move } from "./data/family.ts";
+import { CASH, CASH_RATE, CASH_SINCE, LOTS, PENSION, worthToday, YEAR } from "./data/example.ts";
 import type { Day } from "./engine/dates.ts";
 import { DATES, TODAY } from "./engine/market.ts";
+import type { Move } from "./engine/plan.ts";
 import type { Status } from "./engine/law.ts";
 import type { Return } from "./engine/tax.ts";
 
@@ -13,7 +14,7 @@ export const FILING: readonly { value: Status; name: string }[] = [
 
 /** Everything a reader can change, kept while they move between sections. */
 export interface Choices {
-  /** The family's tax year, before any losses are sold, and whether the profit in it was held for more than a year. */
+  /** The example's tax year, before any losses are sold, and whether the profit in it was held for more than a year. */
   year: Return;
   held: "longer" | "shorter";
   /** Losing purchases ticked for sale, when to sell them, and whether dividends keep buying more shares. */
@@ -40,7 +41,7 @@ export const choose = useChoices.setState;
 export const save = () => ({ today: TODAY, choices: useChoices.getState() });
 
 /** The names and kinds of everything in some choices, which tells whether two versions of the site mean the same by them. */
-const shape = (choices: unknown) => JSON.stringify(choices, (_, v) => (Array.isArray(v) ? "list" : v !== null && typeof v === "object" ? v : typeof v));
+export const shape = (choices: unknown) => JSON.stringify(choices, (_, v) => (Array.isArray(v) ? "list" : v !== null && typeof v === "object" ? v : typeof v));
 
 /** Puts back what a reader had chosen when a newer version of the site replaces the one they had open. */
 export function restore(saved: unknown): void {

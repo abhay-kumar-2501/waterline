@@ -1,6 +1,7 @@
 /** Looking inside funds, company by company, from their reports for September 30, 2026. */
 import data from "../data/funds.json" with { type: "json" };
 import { mulDiv, sum } from "./exact.ts";
+import { groupOf } from "./same.ts";
 
 /** Weights are whole hundred-millionths of a fund. */
 export const WHOLE = 100_000_000;
@@ -17,7 +18,10 @@ export const COMPANIES: readonly string[] = data.companies;
 export const companyName = (company: number): string => COMPANIES[company];
 /** "GOOGL GOOG", or nothing for a company that is not listed in the US. */
 export const tickersOf = (company: number): string => data.tickers[company];
-export const companyOf = (ticker: string): number | undefined => (data.stocks as Record<string, number>)[ticker];
+const listed = new Map(data.tickers.flatMap((all, company) => all.split(" ").filter(Boolean).map((t) => [t.replace(".", "-"), company] as const)));
+/** The company behind a stock symbol. Nothing for a fund. */
+export const companyOf = (ticker: string): number | undefined =>
+  (data.stocks as Record<string, number>)[ticker] ?? (data.funds.hasOwnProperty(ticker) ? undefined : listed.get(ticker));
 
 export const FUNDS: ReadonlyMap<string, Fund> = new Map(
   Object.entries(data.funds).map(([ticker, f]) => {
@@ -26,6 +30,10 @@ export const FUNDS: ReadonlyMap<string, Fund> = new Map(
     return [ticker, { ticker, name: f.name, tracks: f.tracks, weights }];
   }),
 );
+
+const byIndex = new Map([...FUNDS.values()].map((f) => [groupOf(f.ticker), f]));
+/** A fund's own report, or that of another fund on the same index. */
+export const fundOf = (ticker: string): Fund | undefined => FUNDS.get(ticker) ?? byIndex.get(groupOf(ticker));
 
 export interface Shared {
   company: number;
@@ -65,7 +73,7 @@ export function lookThrough(holdings: readonly { ticker: string; value: number }
   for (const { ticker, value } of holdings) {
     const direct = companyOf(ticker);
     if (direct !== undefined) add(direct, ticker, value);
-    else for (const [company, weight] of FUNDS.get(ticker)?.weights ?? []) add(company, ticker, mulDiv(value, weight, WHOLE));
+    else for (const [company, weight] of fundOf(ticker)?.weights ?? []) add(company, ticker, mulDiv(value, weight, WHOLE));
   }
   return [...out.values()].sort((a, b) => b.total - a.total);
 }

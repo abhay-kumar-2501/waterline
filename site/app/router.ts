@@ -6,16 +6,26 @@ export const SECTIONS = [
   { id: "big-moves", name: "Big moves" },
   { id: "inside-the-funds", name: "Inside the funds" },
   { id: "privacy", name: "Privacy" },
-  { id: "every-family", name: "Every family" },
+] as const;
+
+/** The pages of the tool, and the page of the website that explains each. */
+export const TOOL = [
+  { id: "tool", name: "Clients", how: "home" },
+  { id: "tool-losses", name: "Losses", how: "tax-losses" },
+  { id: "tool-cash", name: "Cash", how: "idle-cash" },
+  { id: "tool-plan", name: "Plan", how: "big-moves" },
+  { id: "tool-funds", name: "Funds", how: "inside-the-funds" },
 ] as const;
 
 export type Section = (typeof SECTIONS)[number]["id"];
-export type Place = Section | "home";
+export type ToolPlace = (typeof TOOL)[number]["id"];
+export type Place = Section | ToolPlace | "home";
 
-const isSection = (id: string): id is Section => SECTIONS.some((s) => s.id === id);
+export const isTool = (id: string): id is ToolPlace => TOOL.some((t) => t.id === id);
+const isPlace = (id: string): id is Section | ToolPlace => isTool(id) || SECTIONS.some((s) => s.id === id);
 const read = (): Place => {
   const id = window.location.hash.slice(1);
-  return isSection(id) ? id : "home";
+  return isPlace(id) ? id : "home";
 };
 /** Where the reader was on each page they left. A link leads to the top of its page, and going back leads there. */
 const leftAt = new Map<Place, number>();
@@ -36,5 +46,5 @@ const watch = (changed: () => void) => {
   return () => window.removeEventListener("hashchange", changed);
 };
 
-/** Each section has its own link, such as #idle-cash. */
+/** Each page has its own link, such as #idle-cash. */
 export const usePlace = (): Place => useSyncExternalStore(watch, read);

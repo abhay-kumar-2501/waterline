@@ -1,7 +1,7 @@
 import { scaleLinear } from "@visx/scale";
 import { useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { start } from "../choices.ts";
-import { planFor } from "../data/family.ts";
+import { planFor } from "../data/example.ts";
 import { color, haze, onTone, tone } from "../design.ts";
 import { day, yearOf, type Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
@@ -44,13 +44,13 @@ interface MoveChartProps {
   onPick: (date: number) => void;
 }
 
-/** Every dollar the family owns, from today to the end of the plan. Money moves on a few dates, from the top part to the bottom. */
+/** Every dollar in all the accounts, from today to the end of the plan. Money moves on a few dates, from the top part to the bottom. */
 export function MoveChart({ input, plan, picked, onPick }: MoveChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [over, setOver] = useState<{ stage: number; band: number } | null>(null);
   const { bands, placed } = useMemo(() => {
     const all = stages(input, plan);
-    return { ...all, bands: all.bands.toSorted((a, b) => (a.kind === b.kind && moving(a) ? LASTING.get(a.id)! - LASTING.get(b.id)! : 0)) };
+    return { ...all, bands: all.bands.toSorted((a, b) => (a.kind === b.kind && moving(a) ? (LASTING.get(a.id) ?? 0) - (LASTING.get(b.id) ?? 0) : 0)) };
   }, [input, plan]);
   const count = placed.length;
   const flat = useGlide(bands.flatMap((b) => b.values));
@@ -201,7 +201,7 @@ export function MoveChart({ input, plan, picked, onPick }: MoveChartProps) {
 
 function facts(b: Band, stage: number, input: PlanInput, plan: Plan): string[] {
   const change = stage ? b.values[stage] - b.values[stage - 1] : 0;
-  const why = { loss: "Worth less than they paid", profit: "Worth more than they paid", untaxed: "Selling here is not taxed", goal: `They want ${rate(input.goal[b.ticker])} of their money here`, cash: "Waiting to be invested", reserve: "Never invested" }[b.kind];
+  const why = { loss: "Worth less than it cost", profit: "Worth more than it cost", untaxed: "Selling here is not taxed", goal: `${rate(input.goal[b.ticker])} of the money belongs here`, cash: "Waiting to be invested", reserve: "Never invested" }[b.kind];
   return [
     `${dollars(b.values[stage])} ${stage ? `from ${monthDay(plan.years[stage - 1].on)}` : "today"}`,
     ...(Math.abs(change) >= 100_00 ? [`${dollars(Math.abs(change))} ${change > 0 ? (b.kind === "cash" ? "added" : "bought") : b.kind === "cash" ? "invested" : "sold"} on that date`] : []),

@@ -23,19 +23,21 @@ interface TaxYearsProps {
   onLimit: (limit: number) => void;
   lastWages: number;
   onLastWages: (year: number) => void;
+  /** The highest limit there is room for. */
+  most?: number;
 }
 
 /** Tax on each year's sales, over the same years as the chart below, against the tax for doing it all this year. */
-export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLastWages }: TaxYearsProps) {
+export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLastWages, most = MOST }: TaxYearsProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const held = useRef(false);
   const time = timeScale(from, plan.years.at(-1)!.year, width);
   const taxes = useGlide(plan.years.map((y) => y.added));
   const top = 72;
   const base = top + 160;
-  const y = scaleLinear({ domain: [0, Math.max(atOnce, MOST)], range: [base, top] });
+  const y = scaleLinear({ domain: [0, Math.max(atOnce, most)], range: [base, top] });
   const wide = width / time.years.length;
-  const set = (v: number) => onLimit(Math.min(MOST, Math.max(0, Math.round(v / 1_000_00) * 1_000_00)));
+  const set = (v: number) => onLimit(Math.min(most, Math.max(0, Math.round(v / 1_000_00) * 1_000_00)));
   const drag = (e: PointerEvent) => held.current && set(y.invert(e.clientY - ref.current!.getBoundingClientRect().top));
   const key = (e: KeyboardEvent) => {
     const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10, Home: -Infinity, End: Infinity }[e.key];
@@ -46,7 +48,7 @@ export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLast
   const first = time.years[0];
   const last = time.years.at(-1)!;
   const line = y(limit);
-  // The limit is named at its right end, unless the line where their wages stop would run through the words.
+  // The limit is named at its right end, unless the line where the wages stop would run through the words.
   const name = `limit ${dollars(limit)}`;
   const stop = lastWages < last ? time.newYear(lastWages + 1) : 0;
   const end = width - 24;
@@ -91,7 +93,7 @@ export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLast
             aria-label="Most tax in any one year"
             aria-orientation="vertical"
             aria-valuemin={0}
-            aria-valuemax={MOST / 100}
+            aria-valuemax={most / 100}
             aria-valuenow={limit / 100}
             aria-valuetext={dollars(limit)}
             className="cursor-ns-resize"

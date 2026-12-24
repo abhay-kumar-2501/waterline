@@ -5,7 +5,6 @@ import { ROWS } from "../data/statement.ts";
 import { capital, count, inWords, list, plural } from "../format.ts";
 import { codeFor, KEY, keyFrom, PHRASE, ROUNDS } from "../privacy/code.ts";
 import { findPrivate, type Private } from "../privacy/redact.ts";
-import { YourFile } from "../privacy/YourFile.tsx";
 import { Figure } from "../ui/Figure.tsx";
 import { Fitted } from "../ui/Fitted.tsx";
 import { Page, Prose, Say, Section, Split } from "../ui/Page.tsx";
@@ -20,12 +19,11 @@ export default function Privacy() {
   return (
     <Page
       id="privacy"
-      title={line === AT_REST ? "You still don't know this family's name" : "Now you know their name. Waterline still doesn't"}
+      title={line === AT_REST ? "A statement says who you are. Waterline never finds out" : "Now you know whose file it is. Waterline still doesn't"}
       lede={
         <p>
-          The other pages show what this family earns, owns and plans, and none of it needed a name. The file their brokerage sends has their
-          names, their address and a Social Security number in it. Waterline takes those out inside your browser, before it calculates
-          anything.
+          To find a loss or a blocked sale, nobody needs a name. But the file a brokerage sends has names, an address and even a Social
+          Security number in it. Waterline takes those out inside your browser, before it calculates anything.
         </p>
       }
     >
@@ -73,25 +71,6 @@ export default function Privacy() {
         }
       >
         <Codes phrase={phrase} onPhrase={setPhrase} secret={key} />
-      </Section>
-
-      <Section
-        title="Now with your own file"
-        text={
-          <>
-            <p>
-              Most brokerages have a Download or Export button next to your investments. Choose CSV, a plain table that any spreadsheet can
-              open, or take a PDF statement. If you have several accounts, bring all their files together, because what one account buys can
-              spoil a loss in another.
-            </p>
-            <p>
-              This page reads them on your own computer and has nowhere to send them, which you can test by switching off your Wi-Fi first. For
-              an advisor, that means a client's file never leaves the office.
-            </p>
-          </>
-        }
-      >
-        <YourFile />
       </Section>
     </Page>
   );

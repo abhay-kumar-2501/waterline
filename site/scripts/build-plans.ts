@@ -8,9 +8,9 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { isMainThread, parentPort, Worker } from "node:worker_threads";
 import loadHighs from "highs";
-import { PENSION, planFor, type Move } from "../app/data/family.ts";
+import { PENSION, planFor } from "../app/data/example.ts";
 import { FIRST, LAST, LIMITS, shelf } from "../app/engine/library.ts";
-import { findPlan, pack } from "../app/engine/plan.ts";
+import { findPlan, pack, type Move } from "../app/engine/plan.ts";
 
 if (isMainThread) {
   const jobs: Move[] = [];

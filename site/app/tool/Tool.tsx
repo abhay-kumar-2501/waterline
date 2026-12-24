@@ -1,0 +1,101 @@
+import { lazy, Suspense, type ReactNode } from "react";
+import { dollars, shortDate } from "../format.ts";
+import { TOOL, type ToolPlace } from "../router.ts";
+import { Mark } from "../ui/Header.tsx";
+import { frame, useArrival } from "../ui/Page.tsx";
+import { total } from "./client.ts";
+import { useDesk } from "./store.ts";
+
+const PAGES: Record<ToolPlace, React.ComponentType> = {
+  tool: lazy(() => import("./Clients.tsx")),
+  "tool-losses": lazy(() => import("./Losses.tsx")),
+  "tool-cash": lazy(() => import("./Cash.tsx")),
+  "tool-plan": lazy(() => import("./Plan.tsx")),
+  "tool-funds": lazy(() => import("./Funds.tsx")),
+};
+
+/** The tool has a frame of its own: a dark bar with its pages, and the open client under it on every one of them. */
+export default function Tool({ place }: { place: ToolPlace }) {
+  const { client, reset } = useDesk();
+  const Current = PAGES[place];
+  const { how } = TOOL.find((t) => t.id === place)!;
+  return (
+    <>
+      <header className="sticky top-0 z-30">
+        <div className="bg-abyss text-paper">
+          <div className={`${frame} flex flex-wrap items-center gap-x-9 md:h-16 md:flex-nowrap`}>
+            <a href="#tool" className="flex h-14 items-center gap-2.5 text-heading font-[680] flared md:h-auto">
+              <Mark /> Waterline
+            </a>
+            <a href={`#${how}`} className="ml-auto text-small text-shoal underline decoration-1 underline-offset-[5px] hover:text-paper md:order-last">
+              How it works
+            </a>
+            <nav aria-label="Tool" className="-mx-1 flex w-full justify-between text-small sm:justify-start sm:gap-7 md:w-auto">
+              {TOOL.map((t) => (
+                <a key={t.id} href={`#${t.id}`} aria-current={place === t.id ? "page" : undefined} className="border-b-[3px] border-transparent px-1 pb-2 pt-1 text-shoal hover:text-paper aria-[current=page]:border-sand aria-[current=page]:font-semibold aria-[current=page]:text-paper md:py-[17px]">
+                  {t.name}
+                </a>
+              ))}
+            </nav>
+          </div>
+        </div>
+        <div className="border-b border-line bg-mist">
+          <div className={`${frame} flex flex-wrap items-baseline gap-x-5 gap-y-0.5 py-2 text-small`}>
+            <span className="font-semibold">{client.name}</span>
+            <span className="tabular-nums text-slate">
+              {dollars(total(client))} <span className="hidden sm:inline">in all accounts, at prices from {shortDate(client.asOf)}</span>
+            </span>
+            <span className="ml-auto flex gap-x-5">
+              {reset && (
+                <button type="button" onClick={reset} className="font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush">
+                  Undo changes
+                </button>
+              )}
+              {place !== "tool" && (
+                <a href="#tool" className="font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush">
+                  Switch client
+                </a>
+              )}
+            </span>
+          </div>
+        </div>
+      </header>
+      <main className="min-h-[80vh] text-pretty">
+        <Suspense fallback={null}>
+          <Current key={client.id} />
+        </Suspense>
+      </main>
+    </>
+  );
+}
+
+/** One page of the tool: its name, its answer in a line, and then the work. */
+export function Bench({ place, answer, children }: { place: ToolPlace; answer: ReactNode; children: ReactNode }) {
+  const { name } = TOOL.find((t) => t.id === place)!;
+  const heading = useArrival<HTMLHeadingElement>(`${name} | Waterline tool`);
+  return (
+    <article className={`${frame} pb-24 pt-8 sm:pt-10`}>
+      <h1 ref={heading} tabIndex={-1} className="max-w-[900px] text-balance text-title-phone font-[620] flared outline-none sm:text-title">
+        {answer}
+      </h1>
+      {children}
+    </article>
+  );
+}
+
+/** What can be changed on the left, what comes of it on the right. */
+export const Work = ({ fields, children }: { fields: ReactNode; children: ReactNode }) => (
+  <div className="mt-8 grid grid-cols-1 items-start gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,350px)_minmax(0,1fr)]">
+    <div>{fields}</div>
+    <div className="min-w-0 space-y-12">{children}</div>
+  </div>
+);
+
+/** A heading over something that takes the full width. */
+export const Part = ({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) => (
+  <section className="mt-14">
+    <h2 className="text-heading font-[620] flared">{title}</h2>
+    {note && <p className="mt-1.5 max-w-measure text-small text-slate">{note}</p>}
+    <div className="mt-4">{children}</div>
+  </section>
+);

@@ -17,7 +17,7 @@ import { arrange, heightOf, REACH, SHORT, spread, type Bar } from "./layout.ts";
 const Sea = lazy(() => import("./Sea.tsx"));
 const LAST = DATES.length - 1;
 
-/** The family's purchases above and below the price they paid, from 2019 until today. */
+/** The example's purchases above and below their price on the day they were made, from 2019 until today. */
 export function Opening() {
   const heading = useArrival<HTMLHeadingElement>("Waterline");
   const [box, width] = useWidth<HTMLDivElement>();
@@ -51,17 +51,17 @@ export function Opening() {
   const hidden = sum(arrange(room, date, false).bars, (b) => Math.max(0, -(b.gain ?? 0))) - down;
 
   const are = date === LAST ? "are" : "were";
-  const moved = [up > 0 && `their winners ${are} up ${dollars(up)}`, down > 0 && `their losers ${are} down ${dollars(down)}`].filter((m) => typeof m === "string");
+  const moved = [up > 0 && `the winners ${are} up ${dollars(up)}`, down > 0 && `the losers ${are} down ${dollars(down)}`].filter((m) => typeof m === "string");
 
   const words = (
     <>
       <h1 ref={heading} tabIndex={-1} className={`text-balance text-display-phone font-[620] tabular-nums flared outline-none sm:text-[46px] sm:leading-[50px] ${wide ? "-mr-10" : ""}`}>
-        This family {up || down ? `${are === "are" ? "is" : "was"} ${up < down ? "down" : "up"} ${dollars(Math.abs(up - down))}` : "had only just begun"}.{" "}
+        This portfolio {up || down ? `${are === "are" ? "is" : "was"} ${up < down ? "down" : "up"} ${dollars(Math.abs(up - down))}` : "had only just begun"}.{" "}
         {down ? `Even its losses ${are} worth money.` : "It had no losses yet."}
       </h1>
       <p className="mt-5 max-w-measure text-body-phone sm:text-body">
-        Waterline helps financial advisors find money families lose without noticing. Each block is one purchase: a company, or a fund, which is
-        a basket of many. Gold is worth more than they paid. Blue is worth less, but selling it can cancel tax. The couple is invented, the
+        Waterline finds the money that investments lose without anyone noticing. Each block is one purchase: a company, or a fund, which is a
+        basket of many. Gold is worth more than it cost. Blue is worth less, but selling it can cancel tax. The portfolio is an example, the
         prices are real.
       </p>
     </>
@@ -98,7 +98,7 @@ export function Opening() {
             )}
             <div
               role="listbox"
-              aria-label="Everything they bought. Use the left and right arrow keys."
+              aria-label="Every purchase. Use the left and right arrow keys."
               aria-activedescendant={bar ? `bar-${bar.id}` : undefined}
               tabIndex={0}
               className="absolute cursor-default -outline-offset-4"

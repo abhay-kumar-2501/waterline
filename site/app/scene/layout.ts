@@ -1,5 +1,5 @@
 /** Where every block goes. Used for the 3D scene, for the plain version behind it, and for the labels on top. */
-import { LOTS } from "../data/family.ts";
+import { LOTS } from "../data/example.ts";
 import type { Lot } from "../engine/lots.ts";
 import { DAYS, worthOn } from "../engine/market.ts";
 

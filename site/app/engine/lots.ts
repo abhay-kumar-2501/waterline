@@ -1,18 +1,21 @@
 /** Selling at a loss: what counts, what the wash-sale rule blocks, and until when. */
 import { type Day, inWashWindow, longTermFrom, tradingDayFrom, WASH_DAYS } from "./dates.ts";
 import { mulDiv, sum } from "./exact.ts";
+import { priceToday } from "./market.ts";
 import { groupOf } from "./same.ts";
 
-/** One purchase, which the industry calls a tax lot. Shares are in thousandths, money in cents. */
+/** One purchase, which the industry calls a tax lot. Shares are in thousandths, or in millionths when they come from a file. Money is in cents. */
 export interface Lot {
   id: string;
   ticker: string;
   bought: Day;
   shares: number;
   cost: number;
+  /** What a brokerage file says it is worth. Everything else is worth its price on September 30. */
+  worth?: number;
 }
 
-/** A purchase in any of the household's accounts that could block a loss. */
+/** A purchase in any account of the same person or couple that could block a loss. */
 export interface Purchase {
   id: string;
   ticker: string;
@@ -43,15 +46,18 @@ export interface SoldLot {
 export const valueOf = (shares: number, price: number, splitFactor = 1): number =>
   mulDiv(shares, price, 1000 * splitFactor);
 
+/** What a purchase or a holding is worth today. */
+export const worthOf = (h: { ticker: string; shares: number; worth?: number }): number => h.worth ?? valueOf(h.shares, priceToday(h.ticker));
+
 /**
  * Sells whole lots on one day.
  *
  * Reg. 1.1091-1: shares bought within 30 days before or after are matched, in the order they were bought, with
  * the same number of shares sold at a loss. Each bought share blocks one sold share, once.
  */
-export function sell(lots: readonly Lot[], on: Day, worth: (lot: Lot) => number, purchases: readonly Purchase[]): SoldLot[] {
+export function sell(lots: readonly Lot[], on: Day, purchases: readonly Purchase[]): SoldLot[] {
   const sold = lots.map((lot): SoldLot => {
-    const proceeds = worth(lot);
+    const proceeds = worthOf(lot);
     const gain = proceeds - lot.cost;
     return { lot, proceeds, gain, long: on >= longTermFrom(lot.bought), blocked: 0, matches: [], counts: gain };
   });

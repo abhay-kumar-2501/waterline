@@ -1,8 +1,7 @@
 /** Selling losing purchases: what it does to this year's tax, and where each dollar of the saving comes from. */
 import type { Day } from "./dates.ts";
 import { sum } from "./exact.ts";
-import { byTerm, sell, valueOf, type Lot, type Purchase, type SoldLot } from "./lots.ts";
-import { priceToday } from "./market.ts";
+import { byTerm, sell, type Lot, type Purchase, type SoldLot } from "./lots.ts";
 import { taxReturn, type Return, type Tax } from "./tax.ts";
 
 export interface Harvest {
@@ -22,8 +21,8 @@ export interface Harvest {
   left: number;
 }
 
-export function harvest(year: Return, lots: readonly Lot[], on: Day, purchases: readonly Purchase[], worth = (l: Lot) => valueOf(l.shares, priceToday(l.ticker))): Harvest {
-  const sold = sell(lots, on, worth, purchases);
+export function harvest(year: Return, lots: readonly Lot[], on: Day, purchases: readonly Purchase[]): Harvest {
+  const sold = sell(lots, on, purchases);
   const { short, long } = byTerm(sold);
   const before = taxReturn(year);
   const afterReturn = { ...year, short: year.short + short, long: year.long + long };

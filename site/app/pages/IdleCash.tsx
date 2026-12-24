@@ -1,7 +1,7 @@
 import { CashChart } from "../charts/CashChart.tsx";
 import { choose, start, useChoices, type Choices } from "../choices.ts";
 import { billRate, idleCash, stateTaxToSwitch, WORTH_MOVING, yearAhead, type Quarter } from "../engine/cash.ts";
-import { CASH_SINCE } from "../data/family.ts";
+import { CASH_SINCE } from "../data/example.ts";
 import { DATES, DAYS, TODAY } from "../engine/market.ts";
 import { taxReturn } from "../engine/tax.ts";
 import { dollars, dollarsAndCents, longDate, monthYear, percent } from "../format.ts";
@@ -12,7 +12,7 @@ import { Reset } from "../ui/Reset.tsx";
 import { Table } from "../ui/Table.tsx";
 
 const NOW = DAYS.length - 1;
-/** What bills bought at any quarter's end since the family's cash started waiting have paid at least, in tenths of a percent. */
+/** What bills bought at any quarter's end since the example's cash started waiting have paid at least, in tenths of a percent. */
 const LEAST = Math.floor(1000 * Math.min(...DAYS.map((_, i) => billRate(i)).slice(DATES.indexOf(CASH_SINCE)))) / 1000;
 
 export default function IdleCash() {
@@ -27,7 +27,7 @@ export default function IdleCash() {
   return (
     <Page
       id="idle-cash"
-      title={missed > 0 ? `Cash left lying around has cost them ${dollars(missed)}` : "This account has paid more than the government"}
+      title={missed > 0 ? `Cash left lying around has cost ${dollars(missed)}` : "This account has paid more than the government"}
       lede={
         <p>
           Money you have not invested earns whatever your brokerage, the firm that holds your investments, decides to pay, and some of the
@@ -41,12 +41,12 @@ export default function IdleCash() {
         <Split>
           <div>
             <Say>
-              They have had <Num label="Uninvested cash" value={amount} onChange={(v) => set({ amount: v })} min={5_000_00} max={1_000_000_00} step={1_000_00} bigStep={25_000_00} unit={100} format={dollars} /> waiting
+              Say you have had <Num label="Uninvested cash" value={amount} onChange={(v) => set({ amount: v })} min={5_000_00} max={1_000_000_00} step={1_000_00} bigStep={25_000_00} unit={100} format={dollars} /> waiting
               since <Num label="Uninvested since" value={since} onChange={(v) => set({ since: v })} min={0} max={NOW - 1} step={1} bigStep={4} typed={false} format={(v) => monthYear(DAYS[v])} />, in an account that pays{" "}
               <Num label="Yearly interest the account pays, in percent" value={rate} onChange={(v) => set({ rate: v })} min={0} max={600} step={1} bigStep={25} unit={100} format={(v) => percent(v / 10_000, 2)} /> a year.
             </Say>
             <p className="mt-5 text-body-phone sm:text-body">
-              The account paid them {dollarsAndCents(past.account)}. Treasury bills, renewed every three months, would have paid{" "}
+              The account paid {dollarsAndCents(past.account)}. Treasury bills, renewed every three months, would have paid{" "}
               {dollarsAndCents(past.bills)}, before tax. The rates come from funds that hold such bills and report their prices to the government.
             </p>
             <p className="mt-3">
@@ -55,7 +55,7 @@ export default function IdleCash() {
           </div>
           <Figure
             title="Three-month Treasury bills, yearly rate"
-            note={`Height is the interest rate and width is time, so ${missed > 0 ? `the blue area is the interest they missed. ${paid(rate)}` : "the gold area is the interest the account paid. The blue line is what bills paid."} Drag the marker to move the start.`}
+            note={`Height is the interest rate and width is time, so ${missed > 0 ? `the blue area is the interest you missed. ${paid(rate)}` : "the gold area is the interest the account paid. The blue line is what bills paid."} Drag the marker to move the start.`}
             table={<Quarters rows={past.quarters} />}
           >
             <CashChart quarters={past.quarters} since={since} onSince={(v) => set({ since: v })} />
@@ -82,8 +82,8 @@ const Worth = ({ next, kept }: { next: number; kept: number }) => (
   <>
     <p>
       A Treasury bill bought on {longDate(TODAY)}, where the chart ends, pays {percent(billRate(NOW), 2)} a year. At that rate, moving the
-      money would earn {dollars(next)} more over the next year, {kept < next ? `and after federal tax they would keep ${dollars(kept)} of it` : "and none of it would be taxed"}.
-      Most states tax the interest on savings, but none may tax this, so a family in California keeps as much of it as one in Texas.
+      money would earn {dollars(next)} more over the next year, {kept < next ? `and after federal tax you would keep ${dollars(kept)} of it` : "and none of it would be taxed"}.
+      Most states tax the interest on savings, but none may tax this, so someone in California keeps as much of it as someone in Texas.
     </p>
     <p>
       Nobody has to buy the bills one by one. The usual answer is a Treasury money market fund, which buys them for everyone in it. It sits
@@ -112,7 +112,7 @@ const Stay = ({ rate, next, state }: { rate: number; next: number; state: number
       ? `Moving the money would earn only ${dollars(next)} more in a year. It is worth more in a state that taxes the interest on savings, because none may tax what Treasury bills pay.`
       : state > HIGHEST_STATE_TAX
         ? "So for now the money is best left where it is, even in the state with the highest tax."
-        : `So for now it is best left where it is, unless their state taxes interest. None may tax what Treasury bills pay, so wherever the state takes more than ${percent(state, 1)} of the account's interest, the bills still leave more.`}{" "}
+        : `So for now it is best left where it is, unless your state taxes interest. None may tax what Treasury bills pay, so wherever the state takes more than ${percent(state, 1)} of the account's interest, the bills still leave more.`}{" "}
     Both rates move, and the account can lower its own on any day, so it is worth comparing the two again every few months.
   </p>
 );

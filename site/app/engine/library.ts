@@ -1,8 +1,8 @@
 /** Plans solved in advance, one for every position of the controls. A plan is kept as its share counts and worked out again from them. */
-import { PENSION, YEAR, type Move } from "../data/family.ts";
+import { PENSION, YEAR } from "../data/example.ts";
 import { yearOf } from "./dates.ts";
 import { TODAY } from "./market.ts";
-import { planFrom, unpack, type Plan, type PlanInput } from "./plan.ts";
+import { planFrom, unpack, type Move, type Plan, type PlanInput } from "./plan.ts";
 
 export const FIRST = yearOf(TODAY);
 export const LAST = FIRST + 5;

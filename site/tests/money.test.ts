@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CASH, CASH_RATE, CASH_SINCE, HOLDINGS, LOTS, wealth, YEAR } from "../app/data/family.ts";
-import { FAMILIES, households } from "../app/data/families.ts";
+import { CASH, CASH_RATE, CASH_SINCE, HOLDINGS, LOTS, wealth, YEAR } from "../app/data/example.ts";
+import { FAMILIES, households } from "../app/data/samples.ts";
 import { idleCash, stateTaxToSwitch, yearAhead } from "../app/engine/cash.ts";
 import { mulDiv } from "../app/engine/exact.ts";
 import { compare, companyName, companyOf, FUNDS, lookThrough, WHOLE } from "../app/engine/funds.ts";
@@ -104,7 +104,7 @@ describe("150 families", () => {
   });
   it("know which of their sales can go today, and which wait for a purchase to grow old", () => {
     for (const f of findings) {
-      const counts = (on: number, sales = f.sales) => sum(sales.flatMap((s) => sell([s.lot], on, (l) => l.cost - s.loss, f.household.recent)).map((s) => s.blocked));
+      const counts = (on: number, sales = f.sales) => sum(sales.flatMap((s) => sell([s.lot], on, f.household.recent)).map((s) => s.blocked));
       const now = f.sales.filter((s) => s.on <= TODAY);
       expect(f.waiting).toBe(f.sales.length - now.length);
       expect(counts(TODAY, now)).toBe(0);
@@ -117,7 +117,7 @@ describe("150 families", () => {
   it("need no more sales than it takes to save nearly everything", () => {
     for (const f of findings.filter((x) => x.saved)) {
       const { sales, saved } = enough(f);
-      const { short, long } = byTerm(f.sales.slice(0, sales).flatMap((s) => sell([s.lot], s.on, (l) => l.cost - s.loss, f.household.recent)));
+      const { short, long } = byTerm(f.sales.slice(0, sales).flatMap((s) => sell([s.lot], s.on, f.household.recent)));
       const { year } = f.household;
       expect(f.before.total - taxReturn({ ...year, short: year.short + short, long: year.long + long }).total).toBe(saved);
       expect(saved).toBeGreaterThanOrEqual(0.99 * f.saved);

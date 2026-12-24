@@ -1,6 +1,6 @@
 /**
- * 150 invented households for the last page. The seed is fixed, so everyone sees the same ones, and one of them is the
- * family from the other pages. Every price is real.
+ * 150 invented clients for the tool. The seed is fixed, so everyone sees the same ones, and one of them is the
+ * example from the website. Every price is real.
  */
 import type { Status } from "../engine/law.ts";
 import { tradingDayTo } from "../engine/dates.ts";
@@ -9,11 +9,11 @@ import { DAYS, hasPrice, priceToday, TICKERS, TODAY, worthOn } from "../engine/m
 import { valueOf } from "../engine/lots.ts";
 import type { Return } from "../engine/tax.ts";
 import { generator } from "../random.ts";
-import { CASH, CASH_RATE, LOTS, RECENT, YEAR } from "./family.ts";
+import { CASH, CASH_RATE, LOTS, RECENT, YEAR } from "./example.ts";
 import { SWAPS } from "./swaps.ts";
 
 export const FAMILIES = 150;
-/** Where the family from the other pages sits among them. */
+/** Where the example sits among them. */
 const KNOWN = 58;
 
 export interface Household {
@@ -91,4 +91,25 @@ export function households(): Household[] {
   return Array.from({ length: FAMILIES }, (_, i) =>
     i === KNOWN ? { code: code(), known: true, year: YEAR, lots: LOTS, recent: RECENT, cash: CASH, rate: CASH_RATE } : invent(),
   );
+}
+
+/** The funds and companies that turn up in the sample clients' retirement accounts. */
+const INSIDE = ["SPY", "SPY", "SPDW", "SPEM", "SPAB", "SPAB", "XLK", "MDY", "SPSM", "AAPL", "MSFT", "NVDA"];
+
+/** What a sample client holds in retirement accounts. It has dice of its own, so that nothing else depends on it. */
+export function retirementOf({ lots, recent }: Household, index: number): { ticker: string; shares: number }[] {
+  const { chance, whole, between, pick } = generator(8_800_000 + index);
+  const held = new Map<string, number>();
+  const add = (ticker: string, shares: number) => held.set(ticker, (held.get(ticker) ?? 0) + shares);
+  // Whatever such an account bought lately is in it.
+  for (const p of recent) if (p.ira) add(p.ticker, p.shares);
+  if (chance(0.8)) {
+    const wealth = lots.reduce((all, l) => all + valueOf(l.shares, priceToday(l.ticker)), 0) * between(0.15, 0.9);
+    const count = whole(2, 6);
+    for (let i = 0; i < count; i++) {
+      const ticker = pick(INSIDE);
+      add(ticker, Math.max(1, Math.round((wealth / count / priceToday(ticker)) * between(0.5, 1.5))) * 1000);
+    }
+  }
+  return [...held].map(([ticker, shares]) => ({ ticker, shares }));
 }

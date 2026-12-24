@@ -1,6 +1,6 @@
 /** What funds hold, in a few words, for readers who have never owned one. */
 
-/** The family's funds. */
+/** The example's funds. */
 export const ABOUT: Readonly<Record<string, string>> = {
   SPY: "500 of the largest US companies",
   XLK: "The technology companies in the S&P 500",

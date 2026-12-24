@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { blocks, type Block } from "../app/charts/TaxChart.tsx";
 import { SALES } from "../app/charts/WashChart.tsx";
-import { LOTS, PENSION, RECENT, REINVESTED, worthToday, YEAR } from "../app/data/family.ts";
+import { LOTS, PENSION, RECENT, REINVESTED, worthToday, YEAR } from "../app/data/example.ts";
 import { day, isTradingDay, moveTo } from "../app/engine/dates.ts";
 import { owedLater, extraLater, freeProfit, harvest, whyMore } from "../app/engine/harvest.ts";
 import { TODAY } from "../app/engine/market.ts";

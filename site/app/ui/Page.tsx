@@ -44,9 +44,9 @@ export function Page({ id, title, lede, children }: { id: SectionId; title: Reac
       </h1>
       <Lede>{lede}</Lede>
       {children}
-      <a href={`#${next?.id ?? "home"}`} className="group mt-20 flex items-baseline justify-between gap-6 border-t-2 border-ink pt-5 sm:mt-28">
+      <a href={`#${next?.id ?? "tool"}`} className="group mt-20 flex items-baseline justify-between gap-6 border-t-2 border-ink pt-5 sm:mt-28">
         <span className="text-title-phone font-[620] flared group-hover:underline group-hover:decoration-2 group-hover:underline-offset-8 sm:text-title">
-          {next?.name ?? "Back to the family"}
+          {next?.name ?? "Now open the tool, and use your own numbers"}
         </span>
         <Arrow className="w-10 shrink-0 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" />
       </a>

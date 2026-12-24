@@ -1,9 +1,9 @@
-/** The family's brokerage file, as it would be downloaded. The people, address and numbers are invented, the prices are real. */
+/** The example's brokerage file, as it would be downloaded. The people, address and numbers are invented, the prices are real. */
 import { day, iso } from "../engine/dates.ts";
 import { valueOf } from "../engine/lots.ts";
 import { nameOf, priceToday, TODAY } from "../engine/market.ts";
 import { dollarsAndCents, longDate, shares } from "../format.ts";
-import { CASH, LOTS, RECENT, RETIREMENT, worthToday } from "./family.ts";
+import { CASH, LOTS, RECENT, RETIREMENT, worthToday } from "./example.ts";
 
 const JOINT = ["4417-8823", "Eleanor & Harold Whitcombe JTWROS"];
 const HERS = ["4417-9950", "Eleanor Whitcombe Roth IRA"];

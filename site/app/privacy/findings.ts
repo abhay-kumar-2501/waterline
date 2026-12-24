@@ -1,14 +1,13 @@
 /** What a statement shows once only the numbers are left: profits, losses, blocked losses and idle cash. */
 import { WASH_DAYS, type Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
-import type { Lot, Purchase } from "../engine/lots.ts";
+import { worthOf, type Lot, type Purchase } from "../engine/lots.ts";
 import { groupOf } from "../engine/same.ts";
 import type { Statement } from "./statement-file.ts";
 
 export interface Findings {
   /** Purchases in ordinary accounts with a known cost and value. Shares are in millionths here. */
   lots: Lot[];
-  worth: ReadonlyMap<string, number>;
   losing: Lot[];
   /** Every purchase with a date, in any account, except the shares that would be sold. */
   bought: Purchase[];
@@ -42,15 +41,13 @@ export function findingsOf(s: Statement): Findings {
   const accounts = s.accounts.filter((a) => a.kind !== "other");
   const taxed = theirs.filter((h) => !ira(h.account));
   const complete = taxed.filter((h) => h.cost !== null && h.worth !== null);
-  const worth = new Map<string, number>();
   const undated = new Set<string>();
   const lots = complete.map((h, i): Lot => {
     const id = `${h.symbol}-${i}`;
-    worth.set(id, h.worth!);
     if (h.bought === null) undated.add(id);
-    return { id, ticker: h.symbol, bought: h.bought ?? LONG_AGO, shares: h.shares, cost: h.cost! };
+    return { id, ticker: h.symbol, bought: h.bought ?? LONG_AGO, shares: h.shares, cost: h.cost!, worth: h.worth! };
   });
-  const losing = lots.filter((l) => worth.get(l.id)! < l.cost);
+  const losing = lots.filter((l) => worthOf(l) < l.cost);
 
   // The same purchase can stand in a list of holdings and in a list of trades.
   const bought = new Map<string, Purchase>();
@@ -67,7 +64,6 @@ export function findingsOf(s: Statement): Findings {
 
   return {
     lots,
-    worth,
     losing,
     bought: [...bought.values()],
     cash: sum(accounts.filter((a) => a.kind !== "retirement"), (a) => a.cash),

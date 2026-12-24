@@ -13,7 +13,7 @@ export interface Bar {
   id: string;
   /** Amounts in cents, from the bottom up, in the same order as `fills`. */
   parts: readonly number[];
-  /** The family from the other pages. */
+  /** The example from the website. */
   known: boolean;
 }
 
@@ -31,7 +31,7 @@ interface FleetProps {
 
 const TOP = 30;
 
-/** One thin bar for every family, tallest first. */
+/** One thin bar for every client, tallest first. */
 export function Fleet({ bars, fills, label, tip, onOpen, line, nothing }: FleetProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   /** Where the line was taken hold of, and whether it has been dragged since. */
@@ -171,7 +171,7 @@ const Nothing = ({ text, from, to, base, middle, line }: ReturnType<typeof brack
   </g>
 );
 
-const KNOWN = "The family you know";
+const KNOWN = "The example portfolio";
 /** Where the words over a bar go: to the right of it, or to the left where there is no room. */
 function place(x: number, y: number, width: number) {
   const long = textWidth(KNOWN, 14);

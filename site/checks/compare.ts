@@ -37,8 +37,7 @@ function randomSale() {
     shares: random() < 0.6 ? whole(1, 500) * 1000 : whole(1, 300_000),
     ira: random() < 0.35,
   }));
-  const proceeds = new Map(lots.map((l) => [l.id, whole(1, 5_000_000)]));
-  return { on, lots, purchases, proceeds };
+  return { on, lots: lots.map((l) => ({ ...l, worth: whole(1, 5_000_000) })), purchases };
 }
 
 const cases: unknown[] = [];
@@ -60,7 +59,7 @@ for (let i = 0; i < COUNT / 2; i++) {
   const [now, s, later] = [randomReturn(), randomSale(), randomReturn()];
   // What all the shares are worth when they are sold in the later year.
   const worth = money(40_000_000);
-  const h = harvest(now, s.lots, s.on, s.purchases, (l) => s.proceeds.get(l.id)!);
+  const h = harvest(now, s.lots, s.on, s.purchases);
   const cost = s.lots.reduce((a, l) => a + l.cost, 0);
   cases.push({ kind: "later", now, sale: saleCase(s), later, worth });
   ours.push({ saved: h.saved, owed: owedLater(h, { ...later, long: later.long + worth - cost }) });
@@ -70,13 +69,13 @@ function saleCase(s: ReturnType<typeof randomSale>) {
   return {
     kind: "sale",
     date: iso(s.on),
-    sold: s.lots.map((l) => ({ id: l.id, group: l.ticker, acquired: iso(l.bought), shares: l.shares, cost: l.cost, proceeds: s.proceeds.get(l.id) })),
+    sold: s.lots.map((l) => ({ id: l.id, group: l.ticker, acquired: iso(l.bought), shares: l.shares, cost: l.cost, proceeds: l.worth })),
     bought: s.purchases.map((p) => ({ id: p.id, group: p.ticker, date: iso(p.day), shares: p.shares, ira: p.ira })),
   };
 }
 
-function sellAt({ on, lots, purchases, proceeds }: ReturnType<typeof randomSale>) {
-  const sold = sell(lots, on, (lot) => proceeds.get(lot.id)!, purchases);
+function sellAt({ on, lots, purchases }: ReturnType<typeof randomSale>) {
+  const sold = sell(lots, on, purchases);
   const matched = sold.flatMap((x) => x.matches);
   const order = [...new Set(matched.map((m) => m.purchase))].sort((a, b) => a.day - b.day || purchases.indexOf(a) - purchases.indexOf(b));
   return {

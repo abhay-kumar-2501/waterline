@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import loadHighs from "highs";
 import { start } from "../app/choices.ts";
-import { HOLDINGS, planFor } from "../app/data/family.ts";
+import { HOLDINGS, planFor } from "../app/data/example.ts";
 import { companyName, lookThrough } from "../app/engine/funds.ts";
 import { findPlan, pack, planFrom } from "../app/engine/plan.ts";
 

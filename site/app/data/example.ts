@@ -1,12 +1,12 @@
 /**
- * The invented family. The people and their choices are made up; every price is real.
+ * The example portfolio. What is in it and who owns it are made up; every price is real.
  * Shares are today's shares, after splits. Each purchase was made at the closing price of a quarter, on its last trading day.
  */
 import { day, tradingDayTo } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
 import { valueOf, type Lot, type Purchase } from "../engine/lots.ts";
 import { DATES, priceToday, TODAY, worthOn } from "../engine/market.ts";
-import type { PlanInput } from "../engine/plan.ts";
+import type { Move, PlanInput } from "../engine/plan.ts";
 import type { Return } from "../engine/tax.ts";
 
 const buys: [ticker: string, date: string, shares: number][] = [
@@ -42,7 +42,7 @@ const buys: [ticker: string, date: string, shares: number][] = [
   ["NVDA", "2022-09-30", 300],
 ];
 
-/** The joint account, one entry per purchase. Money in cents, shares in thousandths. */
+/** The ordinary account, one entry per purchase. Money in cents, shares in thousandths. */
 export const LOTS: readonly Lot[] = buys.map(([ticker, date, shares]) => ({
   id: `${ticker}-${date}`,
   ticker,
@@ -51,7 +51,7 @@ export const LOTS: readonly Lot[] = buys.map(([ticker, date, shares]) => ({
   cost: worthOn(ticker, shares * 1000, DATES.indexOf(date))!,
 }));
 
-/** Their retirement accounts, where nothing is taxed until it is withdrawn. */
+/** The retirement accounts, where nothing is taxed until it is withdrawn. */
 export const RETIREMENT: readonly { ticker: string; shares: number }[] = [
   { ticker: "SPY", shares: 350_000 },
   { ticker: "XLK", shares: 500_000 },
@@ -61,7 +61,7 @@ export const RETIREMENT: readonly { ticker: string; shares: number }[] = [
   { ticker: "NKE", shares: 25_000 },
 ];
 
-/** Uninvested money in the joint account, in cents, and since when. */
+/** Uninvested money in the ordinary account, in cents, and since when. */
 export const CASH = 140_000_00;
 export const CASH_SINCE = "2023-06-30";
 /** What the account pays on it, in hundredths of a percent a year. */
@@ -74,9 +74,9 @@ export const HOLDINGS = [...new Set([...LOTS, ...RETIREMENT].map((x) => x.ticker
 }));
 export const wealth = sum(HOLDINGS, (h) => h.value) + CASH;
 
-/** The mix they would rather have, in thousandths of everything invested. */
+/** The mix to reach, in thousandths of everything invested. */
 export const GOAL: Readonly<Record<string, number>> = { SPY: 500, SPDW: 150, SPEM: 50, IUSB: 300 };
-/** The bond fund they own can stay. New money goes into a broader one, so that selling the old one still counts as a loss. */
+/** The old bond fund can stay. New money goes into a broader one, so that selling the old one still counts as a loss. */
 const ALIKE = { SPAB: "IUSB" };
 
 /** Recent purchases that can block a loss. Both were made in retirement accounts. */
@@ -84,7 +84,7 @@ export const RECENT: readonly Purchase[] = [
   { id: "nike", ticker: "NKE", day: day("2026-09-18"), shares: 25_000, ira: true },
   { id: "bonds-sep", ticker: "SPAB", day: day("2026-09-04"), shares: 19_655, ira: true },
 ];
-/** The bond fund in his retirement account buys more of itself with every monthly dividend until that is turned off. */
+/** The bond fund in one retirement account buys more of itself with every monthly dividend until that is turned off. */
 export const REINVESTED: readonly Purchase[] = [
   { id: "bonds-oct", ticker: "SPAB", day: day("2026-10-06"), shares: 19_816, ira: true },
   { id: "bonds-nov", ticker: "SPAB", day: day("2026-11-05"), shares: 19_897, ira: true },
@@ -111,13 +111,10 @@ export const worthToday = (lot: Lot): number => valueOf(lot.shares, priceToday(l
 /** Kept aside for surprises when the rest is invested. */
 export const RESERVE = 31_000_00;
 
-/** What a pension pays them in a year once they stop working. */
+/** What a pension pays in a year once the wages stop. */
 export const PENSION = 50_000_00;
 
-/** What a reader decides about the plan. */
-export type Move = Pick<PlanInput, "finish" | "limit" | "lastWages" | "pension">;
-
-/** What the planner needs to know about this family. */
+/** What the planner needs to know about the example. */
 export const planFor = (move: Move, year: Return = YEAR): PlanInput => ({
   lots: LOTS,
   retirement: RETIREMENT,

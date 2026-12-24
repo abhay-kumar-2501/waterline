@@ -1,20 +1,20 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { BackToBack, Overlap } from "../charts/Overlap.tsx";
-import { companyKey, holdingName, NAMED, OWNED, PIECES, Pieces, SHADES, type Piece, type View } from "../charts/Pieces.tsx";
+import { companyKey, holdingName, openUp, Pieces, type Piece, type View } from "../charts/Pieces.tsx";
 import { ABOUT, INDEXES } from "../data/about.ts";
-import { HOLDINGS, wealth } from "../data/family.ts";
-import { tone } from "../design.ts";
-import { COMPANIES, companyName, companyOf, compare, FUNDS, tickersOf, WHOLE, type Exposure, type Fund, type Shared } from "../engine/funds.ts";
+import { CASH, HOLDINGS } from "../data/example.ts";
+import { COMPANIES, companyName, companyOf, compare, FUNDS, WHOLE, type Exposure, type Fund, type Shared } from "../engine/funds.ts";
 import { sum } from "../engine/exact.ts";
-import { capital, count, dollars, dollarsAndCents, inText, inWords, list, mid, percent, plural, times, uncapital } from "../format.ts";
+import { capital, count, dollars, dollarsAndCents, inText, inWords, list, mid, percent, times, uncapital } from "../format.ts";
 import { Choice, ChoiceShape } from "../ui/Choice.tsx";
 import { Figure } from "../ui/Figure.tsx";
-import { Finder } from "../ui/Finder.tsx";
 import { Page, Prose, Say, Section, Split, Steady } from "../ui/Page.tsx";
 import { Swatch } from "../ui/Swatch.tsx";
 import { Table } from "../ui/Table.tsx";
 import { textWidth } from "../ui/textWidth.ts";
 
+const opened = openUp(HOLDINGS, CASH);
+const { owned: OWNED, named: NAMED, pieces: PIECES, shades: SHADES, wealth } = opened;
 const [largest] = OWNED;
 const funds = [...FUNDS.values()];
 const options = funds.map((f) => ({ value: f.ticker, name: f.name, inside: mid(f.name), detail: f.ticker }));
@@ -24,7 +24,6 @@ export default function InsideTheFunds() {
   const [view, setView] = useState<View>("holding");
   const [picked, setPicked] = useState(companyKey(largest.company));
   const [pair, setPair] = useState({ a: "SPY", b: "QQQ" });
-  const [sought, setSought] = useState(companyOf("COST")!);
 
   const [a, b] = [FUNDS.get(pair.a)!, FUNDS.get(pair.b)!];
   const { same, companies: all } = useMemo(() => compare(a, b), [a, b]);
@@ -34,12 +33,12 @@ export default function InsideTheFunds() {
   return (
     <Page
       id="inside-the-funds"
-      title={`They own ${companyName(largest.company)} ${times(largest.through.length)}`}
+      title={`This portfolio owns ${companyName(largest.company)} ${times(largest.through.length)}`}
       lede={
         <p>
-          Once in shares they bought, and twice more inside funds, which are baskets of many investments. A fund's name says little about what
+          Once in shares, and twice more inside funds, which are baskets of many investments. A fund's name says little about what
           is in the basket, but every fund has to report each holding to the Securities and Exchange Commission. Waterline has read the reports
-          of {funds.length} funds, which hold {count(COMPANIES.length)} companies between them, and adds up what the family really owns.
+          of {funds.length} funds, which hold {count(COMPANIES.length)} companies between them, and adds up what is really there.
         </p>
       }
     >
@@ -64,11 +63,11 @@ export default function InsideTheFunds() {
       >
         <div className="mt-10">
           <Figure
-            title="Everything they own, cut into pieces"
+            title="Every dollar, cut into pieces"
             note={
               <>
-                Area is dollars. Tap a piece to read about it, and to see where else that company turns up. The shades show how they came to own
-                it:{" "}
+                Area is dollars. Tap a piece to read about it, and to see where else that company turns up. The shades show how it got
+                there:{" "}
                 {SHADES.map((s, i) => (
                   <Fragment key={s.name}>
                     <Swatch fill={s.fill} name={`${s.name}${i < SHADES.length - 1 ? "," : "."}`} />{" "}
@@ -79,7 +78,7 @@ export default function InsideTheFunds() {
             action={{ name: view === "holding" ? "Put the pieces together" : "Take them apart again", onClick: () => setView(view === "holding" ? "company" : "holding") }}
             table={<Owned />}
           >
-            <Pieces view={view} picked={picked} onPick={setPicked} />
+            <Pieces of={opened} view={view} picked={picked} onPick={setPicked} />
           </Figure>
         </div>
       </Section>
@@ -89,8 +88,8 @@ export default function InsideTheFunds() {
           <div>
             <Say>
               Put the <Choice label="First fund" value={pair.a} onChange={(a) => setPair({ ...pair, a })} options={options} />
-              {owned(a) && !owned(b) && ", which they own,"} next to the <Choice label="Second fund" value={pair.b} onChange={(b) => setPair({ ...pair, b })} options={options} />
-              {owned(b) && a !== b && (owned(a) ? ", both of which they own" : ", which they own")}.{" "}
+              {owned(a) && !owned(b) && ", which this portfolio owns,"} next to the <Choice label="Second fund" value={pair.b} onChange={(b) => setPair({ ...pair, b })} options={options} />
+              {owned(b) && a !== b && (owned(a) ? ", both of which it owns" : ", which this portfolio owns")}.{" "}
               {shared.length
                 ? `Of every $100 in each, ${dollarsAndCents(Math.round((same * 10_000) / WHOLE))} goes to the same ${shared.length > 1 ? `companies, ${inWords(shared.length)} of them` : "company"}.`
                 : "They have no company in common."}
@@ -116,12 +115,6 @@ export default function InsideTheFunds() {
           </div>
         </Split>
       </Section>
-
-      <Section title="Look up any company">
-        <Found company={sought}>
-          Type a company's name or its stock symbol over this one: <Finder label="Company to find" names={COMPANIES} also={tickersOf} detail={(c) => `in ${plural(funds.filter((f) => f.weights.has(c)).length, "fund")}`} value={sought} onChange={setSought} />
-        </Found>
-      </Section>
     </Page>
   );
 }
@@ -141,7 +134,7 @@ const THINGS = new Map<string, Thing>([
 const LONGEST = [...THINGS.values()].sort((a, b) => textWidth(b.name + b.says, 20) - textWidth(a.name + a.says, 20)).slice(0, 4);
 
 function ofAll(amount: number): string {
-  return `${percent(amount / wealth, 1)} of everything they own.`;
+  return `${percent(amount / wealth, 1)} of the whole portfolio.`;
 }
 
 /** A piece that is not one company: the small ones in a fund, a bond fund or the cash. */
@@ -154,7 +147,7 @@ function unnamed(p: Piece): Omit<Thing, "share"> {
   return { the: true, name: holdingName(p.holding), says: `is ${ofAll(p.amount)} It holds ${uncapital(ABOUT[p.holding])}.` };
 }
 
-/** How they came to own a company. */
+/** How a company got into the portfolio. */
 function ways(e: Exposure): string {
   const direct = e.through.filter((t) => companyOf(t.holding) !== undefined).reduce((s, t) => s + t.amount, 0);
   return sources(direct, e.through.filter((t) => companyOf(t.holding) === undefined));
@@ -163,10 +156,10 @@ function ways(e: Exposure): string {
 function sources(direct: number, inside: Exposure["through"]): string {
   const through = list(inside.map((t) => `${dollars(t.amount)} inside the ${mid(holdingName(t.holding))}`));
   const hidden = dollars(inside.reduce((s, t) => s + t.amount, 0));
-  if (!direct) return `They never bought it themselves: ${inside.length > 1 ? `it came as ${through}` : `all ${through}`}.`;
-  if (!inside.length) return "All of it is in shares they bought.";
-  if (inside.length === 1) return `They bought ${dollars(direct)} of it themselves and got another ${through}.`;
-  return `They bought ${dollars(direct)} of it themselves and got ${through}. If they sold every share they bought, ${hidden} would still be there.`;
+  if (!direct) return `Nobody chose it: ${inside.length > 1 ? `it came as ${through}` : `all ${through}`}.`;
+  if (!inside.length) return "All of it is in shares bought directly.";
+  if (inside.length === 1) return `Shares bought directly make up ${dollars(direct)}, and there is another ${through}.`;
+  return `Shares bought directly make up ${dollars(direct)}, and there is ${through}. If every one of those shares were sold, ${hidden} would still be there.`;
 }
 
 /** Lines may not break inside "Nasdaq-100" or after "S&P". */
@@ -220,38 +213,4 @@ const Owned = () => (
 function amount(e: Exposure, has: (holding: string) => boolean) {
   const v = e.through.filter((t) => has(t.holding)).reduce((s, t) => s + t.amount, 0);
   return v ? dollars(v) : <span className="text-slate">none</span>;
-}
-
-/** The sentence with the search box in it, what it found, and how much of each fund is in that company. */
-function Found({ company, children }: { company: number; children: ReactNode }) {
-  const rows = funds.flatMap((f) => (f.weights.has(company) ? [{ f, weight: f.weights.get(company)! }] : [])).sort((p, q) => q.weight - p.weight);
-  const [first, ...others] = rows;
-  const shown = rows.slice(0, 12);
-  return (
-    <Split>
-      <div>
-        <Say>{children}</Say>
-        <Prose className="!mt-6">
-          <p>
-            {companyName(company)}
-            {tickersOf(company) && ` (${tickersOf(company).replaceAll(" ", ", ")})`} is in {rows.length === funds.length ? "every one" : inWords(rows.length)} of the {funds.length} funds
-            {others.length ? `. It weighs most in ${inText(first.f.name)}, where ${percent(first.weight / WHOLE, 2)} of the money goes to it.` : `: ${inText(first.f.name)}, where ${percent(first.weight / WHOLE, 2)} of the money goes to it.`}
-          </p>
-        </Prose>
-      </div>
-      <Figure title={`${rows.length > shown.length ? `The ${inWords(shown.length)} funds with the most` : rows.length > 1 ? "Every fund with some" : "The one fund with some"} ${companyName(company)}`} note="The number is how much of the fund's money is in it.">
-        <ul>
-          {shown.map(({ f, weight }) => (
-            <li key={f.ticker} className="grid grid-cols-[minmax(0,1fr)_58px] items-center gap-x-4 py-[5px] text-small sm:grid-cols-[minmax(0,260px)_minmax(0,1fr)_64px]">
-              <span className="col-span-2 sm:col-span-1">
-                {f.name} <span className="text-slate">{f.ticker}</span>
-              </span>
-              <span className="h-5" style={{ width: `${(weight / first.weight) * 100}%`, minWidth: 2, background: tone[0] }} />
-              <span className="text-right tabular-nums">{percent(weight / WHOLE, 2)}</span>
-            </li>
-          ))}
-        </ul>
-      </Figure>
-    </Split>
-  );
 }

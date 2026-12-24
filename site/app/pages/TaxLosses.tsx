@@ -2,7 +2,7 @@ import { choose, FILING, start, useChoices, type Choices } from "../choices.ts";
 import { OwedLater } from "../charts/OwedLater.tsx";
 import { TaxChart } from "../charts/TaxChart.tsx";
 import { SALES, WashChart } from "../charts/WashChart.tsx";
-import { LOTS, RECENT, REINVESTED, worthToday } from "../data/family.ts";
+import { LOTS, RECENT, REINVESTED, worthToday } from "../data/example.ts";
 import { SWAPS } from "../data/swaps.ts";
 import { color } from "../design.ts";
 import { isTradingDay, moveTo, type Day } from "../engine/dates.ts";
@@ -22,8 +22,8 @@ import { Table } from "../ui/Table.tsx";
 
 const losing = LOTS.filter((l) => worthToday(l) < l.cost);
 const ACCOUNTS = [
-  { name: "Her retirement account", tickers: ["NKE"] },
-  { name: "His retirement account", tickers: ["SPAB"] },
+  { name: "Retirement account 1", tickers: ["NKE"] },
+  { name: "Retirement account 2", tickers: ["SPAB"] },
 ];
 const HELD: readonly { value: Choices["held"]; name: string }[] = [
   { value: "longer", name: "more than a year" },
@@ -56,14 +56,14 @@ export default function TaxLosses() {
         <Split>
           <div>
             <Say>
-              They file <Choice label="Filing status" value={year.status} onChange={(status) => setYear({ status })} options={FILING} /> and earn{" "}
+              Say you file <Choice label="Filing status" value={year.status} onChange={(status) => setYear({ status })} options={FILING} /> and earn{" "}
               <Num label="Wages this year" value={year.wages} onChange={(wages) => setYear({ wages })} min={0} max={900_000_00} step={1_000_00} bigStep={25_000_00} unit={100} format={dollars} /> in wages.
-              The companies and funds they own pay them {dollars(year.dividends)} in dividends. Earlier this year they sold some investments at a profit of{" "}
+              Your companies and funds pay {dollars(year.dividends)} in dividends. Earlier this year you sold some investments at a profit of{" "}
               <Num label="Profit from sales this year" value={profit} onChange={(profit) => setProfit(profit, held)} min={0} max={400_000_00} step={1_000_00} bigStep={10_000_00} unit={100} format={dollars} />,
               after holding them for <Choice label="How long they were held" value={held} onChange={(held) => setProfit(profit, held)} options={HELD} />.
             </Say>
             <p className="mt-3 text-small text-slate">
-              Anything in magenta is yours to change: drag it sideways, or tap it. Profit on something held for a year or less is taxed like
+              Anything in magenta can be changed: drag it sideways, or tap it. Profit on something held for a year or less is taxed like
               wages. After that the rate drops to 0%, 15% or 20%, depending on income.{" "}
               <Reset to={{ ...pickYear(start), move: { ...move, pension: start.move.pension } }} />
             </p>
@@ -87,7 +87,7 @@ export default function TaxLosses() {
         text={
           <>
             <p>
-              {capital(inWords(losing.length))} of their purchases are worth less than they cost. Buying the very same thing back would undo the
+              {capital(inWords(losing.length))} purchases in this portfolio are worth less than they cost. Buying the very same thing back would undo the
               loss, so each swap below moves the money into a fund, a basket of many investments, from the same corner of the market. The
               letters after its name are its symbol, which is how to look it up. The media fund that replaces Disney even holds a little Disney.
               That is generally accepted, because it holds many other companies too, but it also means that the fit is loose: two fifths of the
@@ -152,17 +152,17 @@ export default function TaxLosses() {
         title="The trap: buying it back too soon"
         text={
           <p>
-            A loss does not count if the same investment is bought within 30 days before or after the sale, in any account the couple owns.
+            A loss does not count if the same investment is bought within 30 days before or after the sale, in any account that you or your husband or wife own.
             This is the wash-sale rule, and it catches careful people, because a brokerage only has to watch for it inside one account. Here it
-            bites twice: her retirement account bought 25 Nike shares on September 18, and his buys more of the bond fund every month, because
-            the fund's dividends are reinvested automatically.
+            bites twice: one retirement account bought 25 Nike shares on September 18, and another buys more of the bond fund every month,
+            because the fund's dividends are reinvested automatically.
           </p>
         }
       >
         <Split>
           <div>
             <Say>
-              They sell on{" "}
+              You sell on{" "}
               <Num label="Date of the sale" value={sellOn} onChange={(d) => choose({ sellOn: moveTo(d, sellOn, SALES) })} min={SALES[0]} max={SALES[1]} step={1} bigStep={7} format={monthDay} typed="date" />,
               and automatic reinvesting is{" "}
               <Choice
@@ -239,10 +239,10 @@ const STILL_INCOME = "The profit still counts as income, though, which can raise
 /** What to do with a year that has no tax in it. */
 const NoTax = ({ room }: { room: number }) => (
   <div>
-    <h3 className="text-heading font-[620] flared">They owe no federal tax, so there is nothing to cancel</h3>
+    <h3 className="text-heading font-[620] flared">No federal tax is due, so there is nothing to cancel</h3>
     <p className="mt-3 max-w-measure text-body-phone sm:text-body">
       A loss is worth most in a year with a lot of tax, and it can wait for one.
-      {room >= 1_000_00 && ` A year like this one is good for the opposite: they could sell winners with ${dollars(room)} more profit and still owe no federal tax. ${STILL_INCOME}`}
+      {room >= 1_000_00 && ` A year like this one is good for the opposite: you could sell winners with ${dollars(room)} more profit and still owe no federal tax. ${STILL_INCOME}`}
     </p>
   </div>
 );
@@ -256,12 +256,12 @@ function Later({ h, year, clean }: { h: Harvest; year: Return; clean: Harvest })
   const taxed = (owed: number) => [`${dollars(extra)} more profit, ${owed > 0 ? `taxed at ${percent(owed / extra, 1)} on average` : "taxed at 0%"}`];
   return (
     <Section
-      title={h.saved > 0 ? "Saved, or only postponed?" : "What they may owe later"}
+      title={h.saved > 0 ? "Saved, or only postponed?" : "What you may owe later"}
       text={
         <p>
-          That depends on when they sell the new shares. Those cost less than the old ones did, so one day they will show a bigger profit.
+          That depends on when you sell the new shares. Those cost less than the old ones did, so one day they will show a bigger profit.
           Take a share bought for $100 and sold for $60. If its replacement, bought for that $60, climbs to $100, there is $40 of profit to
-          tax where the old share would have had none. For this family it adds up to {dollars(extra + h.left)} of extra profit.
+          tax where the old share would have had none. In this portfolio it adds up to {dollars(extra + h.left)} of extra profit.
           {h.left > 0 && ` The losses still waiting cancel ${dollars(h.left)} of it, which leaves ${dollars(extra)}.`}
         </p>
       }
@@ -269,21 +269,21 @@ function Later({ h, year, clean }: { h: Harvest; year: Return; clean: Harvest })
       <Split>
         <div>
           <Say>
-            When their wages stop, a pension will pay them{" "}
+            When your wages stop, a pension will pay you{" "}
             <Num label="Pension in a year" value={move.pension} onChange={(pension) => choose({ move: { ...move, pension } })} min={0} max={300_000_00} step={1_000_00} bigStep={10_000_00} unit={100} format={dollars} /> a year.
           </Say>
           <Prose>
             <p>{likeNow(h, again, year, owedLater(clean, year) < clean.saved + SAME)}</p>
             <p>{withoutWages(later, extra, freeProfit(retired))}</p>
-            <p>If they never sell, their children start from the price on the day they inherit, so the old profit is never taxed.</p>
+            <p>If you never sell, whoever inherits the shares starts from the price on that day, so the old profit is never taxed.</p>
           </Prose>
         </div>
         <Figure
-          title="Tax due if they sell the new shares…"
+          title="Tax due if you sell the new shares…"
           note={
             h.saved > 0 ? (
               <>
-                <Swatch fill={color.deep} name="Blue" /> is what they would owe after all. <Swatch fill={color.sand} name="Gold" /> is what they keep of the
+                <Swatch fill={color.deep} name="Blue" /> is what you would owe after all. <Swatch fill={color.sand} name="Gold" /> is what you keep of the
                 tax saved this year.
               </>
             ) : (
@@ -310,12 +310,12 @@ const SAME = 1_00;
 const WHY_MORE = {
   minimum: "a profit that large brings in the alternative minimum tax",
   surtax: "the extra 3.8% on investment income is due on all of it",
-  rate: "it comes on top of their other income and meets a higher rate",
+  rate: "it comes on top of your other income and meets a higher rate",
 };
 
 /** What a sale in a year like this one would cost, and why it can be more than was saved. */
 function likeNow(h: Harvest, owed: number, year: Return, blockedIsWhy: boolean): string {
-  const when = "Say they sell once they have held them for more than a year. In a year like this one";
+  const when = "Say you sell once you have held them for more than a year. In a year like this one";
   if (!owed) return `${when} nothing would be due, because the extra profit would be taxed at 0%.`;
   if (h.saved < SAME) return `${when} ${dollars(owed)} would be due, although selling now saves nothing.`;
   if (owed <= h.saved - SAME) return `${when} ${dollars(owed)} of the ${dollars(h.saved)} would come due. That much was only postponed, like a loan from the government without interest. The rest is saved for good.`;
@@ -325,17 +325,17 @@ function likeNow(h: Harvest, owed: number, year: Return, blockedIsWhy: boolean):
   return `${all} Another ${dollars(owed - h.saved)} comes on top, because ${WHY_MORE[whyMore(h, year)]}.`;
 }
 
-/** What it would cost once their wages have stopped, all at once or a little each year. */
+/** What it would cost once the wages have stopped, all at once or a little each year. */
 function withoutWages(owed: number, extra: number, free: number): string {
   if (free < 1_000_00) return `With that much pension almost no profit falls under the 0% rate, and ${dollars(owed)} would be due even in a year without wages.`;
-  const first = `Once their wages have stopped, the first ${dollars(free)} of profit in a year is taxed at 0%.`;
+  const first = `Once your wages have stopped, the first ${dollars(free)} of profit in a year is taxed at 0%.`;
   return `${first} ${owed > 0 ? `Selling everything in one such year would cost ${dollars(owed)}, and spread over ${plural(Math.ceil(extra / free), "year")} no federal tax is due at all.` : "No federal tax would be due on it at all."} ${STILL_INCOME}`;
 }
 
 /** Whether a later sale, with nothing blocked, would save more this year or only leave more for later years. */
 function worthWaiting(now: Harvest, then: Harvest): string {
   if (then.saved >= now.saved + SAME) return `Waiting until then would save another ${dollars(then.saved - now.saved)} this year.`;
-  return then.left > 0 ? `They would save the same this year, because they have more losses than one year can use, but ${dollars(then.left - now.left)} more would wait for later years.` : "";
+  return then.left > 0 ? `You would save the same this year, because there are more losses than one year can use, but ${dollars(then.left - now.left)} more would wait for later years.` : "";
 }
 
 /** The first date on the chart when none of these losses would be blocked, if there is one. */
@@ -356,7 +356,7 @@ function outcome(h: Harvest, year: Return, few: number): string {
   const ticked = `Selling the ${h.sold.length === 1 ? "one that is ticked" : `${inWords(h.sold.length)} that are ticked`}`;
   if (!h.counted) return `${ticked} saves nothing, because the whole loss is blocked on the date chosen below.`;
   const blocked = h.blocked > 0 ? `Another ${dollars(h.blocked)} is blocked, as the next section shows. ` : "";
-  const waits = `${blocked}The other ${dollars(h.left)} waits for later years. It cancels the next profit they take, and until then it can take ${dollars(LOSS_LIMIT * 100)} a year off ${year.wages ? "their wages" : "other income"}. Whatever is still unused when its owner dies is lost.`;
+  const waits = `${blocked}The other ${dollars(h.left)} waits for later years. It cancels the next profit you take, and until then it can take ${dollars(LOSS_LIMIT * 100)} a year off ${year.wages ? "your wages" : "other income"}. Whatever is still unused when its owner dies is lost.`;
   if (h.saved > 0) {
     const enough = `That takes only ${dollars(h.counted - h.left)} of the ${dollars(h.losses)} in losses, because ${year.short + year.long ? "once the profit is cancelled" : "with no profit to cancel"}, no more than ${dollars(LOSS_LIMIT * 100)} a year can come off ${year.wages ? "wages" : "other income"}.${few < h.sold.length ? ` The ${few > 1 ? `${inWords(few)} largest` : "largest one"} alone would save as much.` : ""}`;
     return `${ticked} cancels ${dollarsAndCents(h.saved)} of this year's tax. ${h.left > 0 ? `${enough} ${waits}` : h.blocked > 0 ? `This year uses up everything except the ${dollars(h.blocked)} that is blocked, as the next section shows.` : "This year uses up the whole loss."}`;

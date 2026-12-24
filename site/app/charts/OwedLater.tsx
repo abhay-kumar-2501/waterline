@@ -30,7 +30,7 @@ export function OwedLater({ saved, times }: { saved: number; times: readonly Whe
   return (
     <div ref={ref} className="relative">
       {width > 0 && (
-        <svg width={width} height={height} className="block outline-offset-4" role="img" aria-label={`${said}. Due if they sell the new shares ${times.map((t) => `${t.name}: ${owes(t)}`).join("; ")}.`} {...props}>
+        <svg width={width} height={height} className="block outline-offset-4" role="img" aria-label={`${said}. Due if the new shares are sold ${times.map((t) => `${t.name}: ${owes(t)}`).join("; ")}.`} {...props}>
           {times.map((t, i) => {
             const top = TOP + i * ROW;
             const owed = x(t.owed);
@@ -55,7 +55,7 @@ export function OwedLater({ saved, times }: { saved: number; times: readonly Whe
       )}
       {hover && picked !== null && (
         <Tip x={Math.max(x(hover.owed), line) / 2} y={TOP + picked * ROW + 22}>
-          <Facts name={hover.owed ? `They owe ${dollars(hover.owed)}` : "They owe nothing"} lines={hover.lines} />
+          <Facts name={hover.owed ? `${dollars(hover.owed)} is due` : "Nothing is due"} lines={hover.lines} />
         </Tip>
       )}
     </div>

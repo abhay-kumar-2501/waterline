@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import loadHighs from "highs";
 import { start } from "../app/choices.ts";
-import { PENSION, planFor, YEAR } from "../app/data/family.ts";
+import { PENSION, planFor, YEAR } from "../app/data/example.ts";
 import market from "../app/data/market.json" with { type: "json" };
 import library from "../app/data/plans.json" with { type: "json" };
 import { iso } from "../app/engine/dates.ts";

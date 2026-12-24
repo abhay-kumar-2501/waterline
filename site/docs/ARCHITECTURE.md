@@ -117,7 +117,7 @@ A fund's report names a company the way the fund does, so one company can appear
 
 The site describes one fixed day, so that everyone sees the same story and every sentence stays true. To move it to a new quarter:
 
-1. Change `TODAY` in `scripts/build-data.ts`, the family's recent purchases in `app/data/family.ts`, the day his retirement account was filled in `app/data/statement.ts`, the dates in `app/charts/WashChart.tsx` and `app/charts/CashChart.tsx`, and the date in `app/ui/Footer.tsx`.
+1. Change `TODAY` in `scripts/build-data.ts`, the family's recent purchases in `app/data/example.ts`, the day his retirement account was filled in `app/data/statement.ts`, the dates in `app/charts/WashChart.tsx` and `app/charts/CashChart.tsx`, and the date in `app/ui/Footer.tsx`.
 2. For a new tax year, put the new figures in `app/engine/law.ts` and, separately, in `checks/independent.py`.
 3. Run `npm run tickers` and `npm run data`, then `npm run plans`, which takes about seven minutes.
 4. Run every check in the table above.

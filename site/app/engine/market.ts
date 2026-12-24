@@ -1,5 +1,6 @@
 /** Real closing prices at 29 quarter ends, from public fund filings (scripts/build-data.ts). */
 import data from "../data/market.json" with { type: "json" };
+import { NAMES } from "../data/names.ts";
 import { day, type Day } from "./dates.ts";
 import { mulDiv } from "./exact.ts";
 
@@ -20,8 +21,11 @@ export const TICKERS = Object.keys(prices);
 /** The Treasury bill closest to three months on each date: days from paying for it until it matures, and its price. */
 export const BILLS = data.bills;
 
-export const nameOf = (ticker: string): string => prices[ticker].name;
+/** A plain name, or the symbol itself for something the site has no prices of. */
+export const nameOf = (ticker: string): string => prices[ticker]?.name ?? NAMES[ticker] ?? ticker;
 export const priceToday = (ticker: string): number => prices[ticker].close.at(-1)!;
+export const isStock = (ticker: string): boolean => prices[ticker]?.kind === "stock";
+export const isPriced = (ticker: string): boolean => ticker in prices;
 export const hasPrice = (ticker: string, date: number): boolean => prices[ticker].close[date] !== null;
 
 /** What a number of today's shares was worth on an earlier date, in cents. Shares are in thousandths. */

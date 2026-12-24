@@ -2,7 +2,7 @@ import { createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect, it } from "vitest";
-import { LOTS, RECENT, worthToday, YEAR } from "../app/data/family.ts";
+import { LOTS, RECENT, worthToday, YEAR } from "../app/data/example.ts";
 import { LETTERHEAD, statementCsv } from "../app/data/statement.ts";
 import { day } from "../app/engine/dates.ts";
 import { harvest } from "../app/engine/harvest.ts";
@@ -96,12 +96,12 @@ describe("the family's own statement", () => {
   const f = findingsOf(statement);
   it("gives the results the rest of the site shows", () => {
     expect(f.losing).toHaveLength(losers.length);
-    expect(f.lots.reduce((a, l) => a + f.worth.get(l.id)! - l.cost, 0)).toBe(gain);
+    expect(f.lots.reduce((a, l) => a + l.worth! - l.cost, 0)).toBe(gain);
     expect(f.cash).toBe(140_000_00);
     expect([f.accounts, f.retirement, f.incomplete]).toEqual([3, 2, 0]);
     expect(statement.asOf).toBe(TODAY);
-    const theirs = harvest(YEAR, LOTS.filter((l) => worthToday(l) < l.cost), TODAY, RECENT, worthToday);
-    expect(harvest(YEAR, f.losing, TODAY, f.bought, (l) => f.worth.get(l.id)!)).toMatchObject({ saved: 12_834_28, blocked: theirs.blocked, left: theirs.left });
+    const theirs = harvest(YEAR, LOTS.filter((l) => worthToday(l) < l.cost), TODAY, RECENT);
+    expect(harvest(YEAR, f.losing, TODAY, f.bought)).toMatchObject({ saved: 12_834_28, blocked: theirs.blocked, left: theirs.left });
   });
   it("leaves nothing that says who they are", () => {
     const kept = JSON.stringify([statement, f], (_, v) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)).toLowerCase();
@@ -157,7 +157,7 @@ describe("files that could give a false all-clear", () => {
   const look = (...lines: string[]) => {
     const s = readText(lines.join("\n"));
     const f = findingsOf(s);
-    return { s, f, h: harvest({ ...YEAR, dividends: 0, qualified: 0, interest: 0 }, f.losing, TODAY, f.bought, (l) => f.worth.get(l.id)!) };
+    return { s, f, h: harvest({ ...YEAR, dividends: 0, qualified: 0, interest: 0 }, f.losing, TODAY, f.bought) };
   };
   const loser = "Individual,NKE,240,40000.80,12/31/2021,8496.00";
   it("keeps accounts apart that have a name but no number", () => {

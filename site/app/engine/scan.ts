@@ -1,11 +1,11 @@
 /** Every purchase of every household against today's prices, the wash-sale rule and their own tax return. */
-import type { Household } from "../data/families.ts";
+import type { Household } from "../data/samples.ts";
 import { WORTH_MOVING, yearAhead } from "./cash.ts";
 import { longTermFrom, type Day } from "./dates.ts";
 import { sum } from "./exact.ts";
 import { LOSS_LIMIT } from "./law.ts";
-import { byTerm, clearDay, sell, valueOf, type Lot } from "./lots.ts";
-import { priceToday, TODAY } from "./market.ts";
+import { byTerm, clearDay, sell, worthOf, type Lot } from "./lots.ts";
+import { TODAY } from "./market.ts";
 import { taxFromSlices } from "./slices.ts";
 import { taxReturn, type Return, type Tax } from "./tax.ts";
 
@@ -40,13 +40,11 @@ export interface Finding {
 /** Tax bills behind each family's figures. */
 export const BILLS_EACH = 3;
 
-const worth = (l: Lot) => valueOf(l.shares, priceToday(l.ticker));
-
 export function check(household: Household): Finding {
   const { year, lots, recent, cash, rate } = household;
   const sales = lots
-    .filter((l) => worth(l) < l.cost)
-    .map((lot): Sale => ({ lot, loss: lot.cost - worth(lot), on: clearDay(lot.ticker, TODAY, recent) }))
+    .filter((l) => worthOf(l) < l.cost)
+    .map((lot): Sale => ({ lot, loss: lot.cost - worthOf(lot), on: clearDay(lot.ticker, TODAY, recent) }))
     .sort((a, b) => b.loss - a.loss);
   const then = after(household, sales);
   const more = yearAhead(cash, rate);
@@ -67,7 +65,7 @@ export function check(household: Household): Finding {
     gain: saved + kept,
     waiting: sales.filter((s) => s.on > TODAY).length,
     first: Math.min(...sales.map((s) => s.on)),
-    free: freeProfit(year, before, sum(lots.filter((l) => TODAY >= longTermFrom(l.bought)), (l) => Math.max(0, worth(l) - l.cost))),
+    free: freeProfit(year, before, sum(lots.filter((l) => TODAY >= longTermFrom(l.bought)), (l) => Math.max(0, worthOf(l) - l.cost))),
     agree: Number(same(year, before)) + Number(same(then, less)) + Number(same(richer, paid)),
   };
 }
@@ -76,7 +74,7 @@ const same = (r: Return, t: Tax): boolean => taxFromSlices(r) === t.total;
 
 /** A family's year after some of these sales, each on its own day. */
 function after({ year, recent }: Household, sales: readonly Sale[]): Return {
-  const { short, long } = byTerm(sales.flatMap((s) => sell([s.lot], s.on, worth, recent)));
+  const { short, long } = byTerm(sales.flatMap((s) => sell([s.lot], s.on, recent)));
   return { ...year, short: year.short + short, long: year.long + long };
 }
 

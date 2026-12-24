@@ -19,13 +19,16 @@ export function Header({ place }: { place: Place }) {
         <a href="#home" className="flex items-center gap-2.5 text-heading font-[680] flared">
           <Mark /> Waterline
         </a>
-        <nav aria-label="Sections" className="hidden gap-7 text-small md:flex">
+        <nav aria-label="Sections" className="hidden gap-7 text-small md:flex md:max-lg:gap-5">
           {SECTIONS.map((s) => (
             <a key={s.id} href={`#${s.id}`} aria-current={place === s.id ? "page" : undefined} className="border-b-2 border-transparent py-1 text-slate hover:text-ink aria-[current=page]:border-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink">
               {s.name}
             </a>
           ))}
         </nav>
+        <a href="#tool" className="ml-auto mr-5 text-small font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush md:ml-0 md:mr-0">
+          Open the tool
+        </a>
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Trigger className="-mr-2 px-2 py-2 text-small font-semibold md:hidden">Menu</Dialog.Trigger>
           <Dialog.Portal>
@@ -37,7 +40,7 @@ export function Header({ place }: { place: Place }) {
                 <Dialog.Close className="-mr-2 px-2 py-2 text-small font-semibold">Close</Dialog.Close>
               </div>
               <nav aria-label="Sections" className="mt-6 flex flex-col">
-                {[{ id: "home", name: "The family" }, ...SECTIONS].map((s) => (
+                {[{ id: "home", name: "Overview" }, ...SECTIONS].map((s) => (
                   <a key={s.id} href={`#${s.id}`} onClick={() => setOpen(false)} aria-current={place === s.id ? "page" : undefined} className="border-t border-paper/20 py-4 text-title-phone font-[620] flared aria-[current=page]:text-sand">
                     {s.name}
                   </a>
