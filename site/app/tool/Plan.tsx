@@ -3,13 +3,12 @@ import { MoveChart, UNTAXED } from "../charts/MoveChart.tsx";
 import { TaxYears } from "../charts/TaxYears.tsx";
 import { JOBS } from "../data/names.ts";
 import { color, tone } from "../design.ts";
-import { iso } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
 import { nameOf } from "../engine/market.ts";
-import { allAtOnce, investedIn, isDone, type LotSale, type Plan as Solved, type PlanInput, type PlanYear } from "../engine/plan.ts";
+import { allAtOnce, investedIn, isDone, type Plan as Solved, type PlanInput, type PlanYear } from "../engine/plan.ts";
 import { premiumsAfter } from "../engine/reasons.ts";
 import { stages, type Kind } from "../engine/stages.ts";
-import { usePlan } from "../engine/usePlan.ts";
+import { NO_PLAN, usePlan } from "../engine/usePlan.ts";
 import { capital, count, dollars, inText, list, longDate, percent, rate } from "../format.ts";
 import { Figure } from "../ui/Figure.tsx";
 import { Num } from "../ui/Num.tsx";
@@ -19,6 +18,7 @@ import { Table } from "../ui/Table.tsx";
 import { Trades } from "../ui/Trades.tsx";
 import { holdingsOf, planInput, planYears, worthIn, type Client } from "./client.ts";
 import { Field, Fields, Filing, Money, MOST, roundNumbers } from "./Fields.tsx";
+import { orders } from "./orders.ts";
 import { priceDays } from "./reading.ts";
 import { useDesk } from "./store.ts";
 import { Take } from "./Take.tsx";
@@ -64,7 +64,7 @@ function Planned({ wanted }: { wanted: PlanInput }) {
   const old = busy || error !== undefined;
   const waiting = `transition-opacity ${old ? "opacity-50" : ""}`;
   const status = busy
-    ? plan ? "Working out a new plan. Until it is there, you see the one before." : "The solver weighs every purchase, account and date together."
+    ? plan ? "Working out a new plan. Until it is there, you see the one before." : "The solver weighs every holding, account and date together."
     : error ? `${reason(error)}${plan ? " What you see is the plan from before." : ""}` : "";
   // Next to the chart it would push the chart away from under the pointer.
   const said = (
@@ -160,7 +160,7 @@ function Planned({ wanted }: { wanted: PlanInput }) {
 }
 
 /** Either the planner looked and found nothing, or the solver never ran, and then no other choice would help. */
-const ran = (error: string) => error === "No plan was found.";
+const ran = (error: string) => error === NO_PLAN;
 const noPlan = (error: string) => (ran(error) ? "No plan was found for these choices" : "No plan could be worked out");
 const reason = (error: string) => (ran(error) ? "Another limit or another last year may help." : "The solver could not run in this browser.");
 
@@ -232,34 +232,18 @@ const Years = ({ input, plan }: { input: PlanInput; plan: Solved }) => (
   </section>
 );
 
-/** When something was bought. Many small purchases are sold as one, and a file does not always say. */
-const boughtOn = ({ parts = 0, bought }: LotSale["lot"] & { parts?: number }) => (parts > 1 ? `${count(parts)} small purchases` : bought ? iso(bought) : "");
-
-function orders(plan: Solved): string[][] {
-  const row = (on: number, account: string, action: string, t: { ticker: string; shares: number; value: number }, gain?: number) => [iso(on), account, action, t.ticker, String(t.shares / 1000), (t.value / 100).toFixed(2), gain === undefined ? "" : (gain / 100).toFixed(2)];
-  return [
-    ["Date", "Account", "Action", "Symbol", "Shares", "Worth", "Profit or loss", "Bought"],
-    ...plan.years.flatMap((y) => [
-      ...y.sold.map((s) => [...row(y.on, "Taxable", "Sell", s, s.gain), boughtOn(s.lot)]),
-      ...y.retirement.sold.map((t) => [...row(y.on, "Retirement", "Sell", t), ""]),
-      ...y.bought.map((t) => [...row(y.on, "Taxable", "Buy", t), ""]),
-      ...y.retirement.bought.map((t) => [...row(y.on, "Retirement", "Buy", t), ""]),
-    ]),
-  ];
-}
-
 function counts(input: PlanInput, plan: Solved, client: Client): { about: string; text: string }[] {
   const funds = Object.entries(input.goal).map(([t, part]) => `${rate(part)} in ${inText(nameOf(t))}`);
   const stay = holdingsOf(client).map((h) => h.ticker).filter((t) => t in input.alike);
-  const piece = [...new Set(input.lots.filter((l) => l.whole && !((l.parts ?? 0) > 1) && l.shares < 1000 && worthIn(input, l) >= 2_500_00).map((l) => inText(nameOf(l.ticker))))];
-  const small = sum(input.lots, (l) => ((l.parts ?? 0) > 1 ? l.parts! : 0));
+  const piece = [...new Set(input.lots.filter((l) => l.whole && !l.of && l.shares < 1000 && worthIn(input, l) >= 2_500_00).map((l) => inText(nameOf(l.ticker))))];
+  const grouped = sum(input.lots, (l) => (l.of && l.of.length > 1 ? l.of.length : 0));
   return [
     { about: "The goal", text: `${list(funds)}.${stay.length ? ` ${list(stay)} may stay, because ${stay.length > 1 ? "they do" : "it does"} the same job as one of these.` : ""}` },
-    { about: "How good it is", text: `A solver weighs every purchase, account and date together. ${plan.within <= investedIn(input) ? `Any other plan within the same limits could put at most ${dollars(plan.within)} in place a year sooner.` : "This time it could not rule out a much better plan within the same limits."}` },
+    { about: "How good it is", text: `A solver weighs every ${grouped ? "holding" : "purchase"}, account and date together. ${plan.within <= investedIn(input) ? `Any other plan within the same limits could put at most ${dollars(plan.within)} in place a year sooner.` : "This time it could not rule out a much better plan within the same limits."}` },
     { about: "Losses", text: "Nothing is bought within 30 days of selling it at a loss. For that, automatic reinvesting has to be off in every account." },
     { about: "Prices and rules", text: `Prices from ${priceDays(client)} and the federal rules for 2026, throughout. Solve it again before each date.` },
     ...(client.retirement.length + client.retirementCash ? [{ about: "Retirement accounts", text: "They are planned as one account. If there are several, split the trades between them." }] : []),
-    ...(small ? [{ about: "Small purchases", text: `${capital(count(small))} purchases worth less than $2,500 each are grouped by holding, by profit or loss and by how long they were held. Each group is sold in one go or kept.` }] : []),
+    ...(grouped ? [{ about: "Groups", text: `${grouped === client.lots.length ? "All" : `${count(grouped)} of the`} ${count(client.lots.length)} purchases are grouped by holding, by profit or loss and by how long they were held. Each group is sold in one go or kept.` }] : []),
     ...(piece.length ? [{ about: "Parts of a share", text: `Less than one share of ${list(piece)} is sold in one go, so the limit has to cover all of its tax in one year.` }] : []),
     ...(client.cash < 0 ? [{ about: "Debt", text: `The account owes ${dollars(-client.cash)}. The plan leaves that as it is.` }] : []),
     { about: "Medicare", text: "What people over 65 pay on top of the usual premium because of a year's income, for everyone on the return, at this year's prices." },

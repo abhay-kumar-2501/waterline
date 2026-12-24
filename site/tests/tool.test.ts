@@ -16,7 +16,8 @@ import { parseCsv } from "../app/privacy/csv.ts";
 import { readText } from "../app/privacy/read-file.ts";
 import { readStatement } from "../app/privacy/statement-file.ts";
 import { fromFile, invested, losing, planInput, saleDays, startFor, total, type Client } from "../app/tool/client.ts";
-import { answer, blockers, checks, enough, orders, saleOf, swapFor, taxYearOf, usesOf } from "../app/tool/sale.ts";
+import { orders } from "../app/tool/orders.ts";
+import { answer, blockers, checks, enough, orders as sales, saleOf, swapFor, taxYearOf, usesOf } from "../app/tool/sale.ts";
 import { SAMPLES } from "../app/tool/store.ts";
 
 const example = SAMPLES.find((c) => c.from === "example")!;
@@ -64,7 +65,7 @@ describe("every sample client", () => {
       expect(Math.min(uses.blocked, uses.profit, uses.income, uses.carried, uses.postponed)).toBeGreaterThanOrEqual(0);
       expect([-sum(h.sold, (s) => s.gain), sum(h.sold, (s) => s.blocked)].map((n) => n + 0)).toEqual([h.losses, h.blocked]);
       expect(h.before.total - h.after.total).toBe(h.saved);
-      const text = [answer(h, losing(c).length, taxYearOf(c)), ...checks(c, work, h).map((n) => n.text), ...orders(c, h, work.on).flat()].join(" ");
+      const text = [answer(h, losing(c).length, taxYearOf(c)), ...checks(c, work, h).map((n) => n.text), ...sales(c, h, work.on).flat()].join(" ");
       expect(text).not.toMatch(/NaN|undefined|Infinity/);
     }
   });
@@ -217,6 +218,13 @@ describe("a file", () => {
   });
 });
 
+it("never picks a fund that is worth nothing as the goal", () => {
+  const rows = [lot("AAPL", 100, 8_000, "06/30/2020", 33_302), lot("VTI", 10, 2_000, "06/30/2020", 0)];
+  const goalOf = (c: Client) => Object.keys(planInput(c, startFor(c)).goal);
+  expect(goalOf(file(rows))).toEqual(["SPY", "SPDW", "SPEM", "IUSB"]);
+  expect(goalOf(file([rows[0], lot("VTI", 10, 2_000, "06/30/2020", 3_300)]))).toContain("VTI");
+});
+
 it("never keeps back more cash than there is", () => {
   const work = startFor(example);
   expect(planInput(example, { ...work, reserve: 500_000_00 }).reserve).toBe(work.cash.amount);
@@ -250,6 +258,19 @@ describe("a plan for a client", () => {
     for (const l of input.lots) expect(sum(plan.years.flatMap((y) => y.sold).filter((s) => s.lot.id === l.id), (s) => s.shares)).toBeLessThanOrEqual(l.shares);
     expect(sum(plan.years, (y) => y.added)).toBe(plan.total);
     expect(Math.max(...plan.years.map((y) => y.added))).toBeLessThanOrEqual(input.limit);
+  });
+  it("lists every purchase of a group, and they add up to it", () => {
+    const c = file([...reinvested, lot("AAPL", 100.5, 8_000, "06/30/2020", 33_468)]);
+    // Everything goes into bonds, so that the groups are sold.
+    const plan = solve(planInput(c, { ...startFor(c), goal: { SPY: 0, SPDW: 0, SPEM: 0, IUSB: 1000 }, move: { ...startFor(c).move, limit: 100_000_00 } }));
+    const sold = plan.years.flatMap((y) => y.sold);
+    const rows = orders(plan).filter((r) => r[1] === "Taxable" && r[2] === "Sell");
+    const cents = (column: number) => sum(rows, (r) => Math.round(Number(r[column]) * 100));
+    expect(sold.length).toBeLessThan(rows.length);
+    expect(rows).toHaveLength(61);
+    expect(rows.every((r) => /^\d{4}-\d\d-\d\d$/.test(r[7]))).toBe(true);
+    expect([cents(5), cents(6)]).toEqual([sum(sold, (s) => s.value), sum(sold, (s) => s.gain)]);
+    expect(sum(rows, (r) => Math.round(Number(r[4]) * 1000))).toBe(sum(sold, (s) => s.shares));
   });
   it("blocks no loss when a losing purchase is only days old", () => {
     const c = file([lot("NKE", 1000, 140_000, "12/31/2021", 35_400), lot("NKE", 600, 30_000, "10/20/2026", 21_240), lot("AAPL", 300, 24_000, "06/30/2020", 99_906)]);

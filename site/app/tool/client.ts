@@ -181,12 +181,12 @@ export function planInput(c: Client, { goal, reserve, year, move, cash }: Work):
 }
 
 /**
- * The goal in funds. Money for stocks goes into the fund the client already has the most of for that job, so that
- * nothing is sold to buy its twin. Money for bonds always goes into the broader fund, so that an old one can be sold at a loss.
+ * The goal in funds. Money for stocks goes into the fund the client already has the most of for that job, if it is worth
+ * anything, so that nothing is sold to buy its twin. Money for bonds always goes into the broader fund, so that an old one can be sold at a loss.
  */
 function goalFor(c: Client, goal: Work["goal"]): Pick<PlanInput, "goal" | "alike"> {
   const held = holdingsOf(c);
-  const fund = (job: string) => (job === "IUSB" ? job : (held.find((h) => jobFund(h.ticker) === job)?.ticker ?? job));
+  const fund = (job: string) => (job === "IUSB" ? job : (held.find((h) => h.value > 0 && jobFund(h.ticker) === job)?.ticker ?? job));
   const wanted = Object.entries(goal).filter(([, part]) => part > 0).map(([job, part]) => [fund(job), part] as const);
   const funds = new Map(wanted.map(([f]) => [jobFund(f)!, f]));
   const alike = held.flatMap(({ ticker }) => {

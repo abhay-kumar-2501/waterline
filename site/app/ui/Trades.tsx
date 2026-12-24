@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { color } from "../design.ts";
 import { sum } from "../engine/exact.ts";
 import { nameOf } from "../engine/market.ts";
-import type { LotSale, PlanYear } from "../engine/plan.ts";
+import type { PlanInput, PlanYear } from "../engine/plan.ts";
 import { count, dollars, inText, list, shares } from "../format.ts";
 import { Table } from "./Table.tsx";
 
@@ -20,8 +20,14 @@ interface Row {
 /** Everything that is sold and bought on one date of a plan. */
 export function Trades({ year }: { year: PlanYear }) {
   const month = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
-  // A file does not always say when something was bought, and many small purchases are sold as one.
-  const from = ({ parts, bought }: LotSale["lot"] & { parts?: number }) => (parts ? (parts > 1 ? ` from ${count(parts)} small purchases` : ` from a small purchase`) : bought ? ` from ${month.format(bought * 86_400_000)}` : "");
+  const monthOf = (day: number) => month.format(day * 86_400_000);
+  // A file does not always say when something was bought, and purchases that are put together are sold as one.
+  const from = ({ bought, of = [] }: PlanInput["lots"][number]) => {
+    if (of.length < 2) return bought ? ` from ${monthOf(bought)}` : "";
+    const [first, last] = [Math.min(...of.map((l) => l.bought)), Math.max(...of.map((l) => l.bought))];
+    const when = !first ? "" : monthOf(first) === monthOf(last) ? ` in ${monthOf(first)}` : ` between ${monthOf(first)} and ${monthOf(last)}`;
+    return ` from ${count(of.length)} purchases${when}`;
+  };
   const holding = (ticker: string) => (
     <>
       <span className="font-semibold">{nameOf(ticker)}</span> <span className="text-slate">{ticker}</span>
