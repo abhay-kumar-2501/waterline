@@ -7,7 +7,8 @@
  */
 import { uniq } from "es-toolkit";
 import type { Day } from "../engine/dates.ts";
-import { accountsOf, fits, isSame, numberIn, type Page, type Reading, type Unclear } from "./same-account.ts";
+import { idOf, numberIn, wordsIn } from "./account-label.ts";
+import { accountsOf, type List, type Page, type Unclear } from "./same-account.ts";
 import { dateIn, dateInName } from "./statement-date.ts";
 import { parseCents, parseDate, parseShares, parseSymbol, validCusip, valueOf } from "./values.ts";
 
@@ -75,10 +76,10 @@ export const kindOf = (text: string): Kind | null =>
   SHELTERED.test(text) ? "retirement" : SOMEONE_ELSES.test(text) ? "other" : TAXABLE.test(text) ? "taxable" : PERHAPS_SHELTERED.test(text) ? "retirement" : null;
 
 const ACCOUNT_IN_TEXT = [
-  /\b(?:account|acct)\b\.?\s*(?:number|no\.?|#|num)?\s*[:#]?\s*([A-Z]{0,3}\d[\d-]{4,14})\b/i,
-  /((?:\.{3}|…|[xX*]{2,}-?)\d{3,6})\b/,
-  /\b([A-Z]\d{8}|\d{4}-\d{4}|\d{8,9})\b/,
-  /\b(?:brokerage|ira|individual|joint|trust|account)\s+(-\d{4})(?![\d.,])/i,
+  /\b(?:account|acct)\b\.?\s*(?:number|no\.?|#|num)?\s*[:#]?\s*([A-Z]{0,3}\d[\d-]{4,14})\b/gi,
+  /((?:\.{3}|…|[xX*]{2,}-?)\d{3,6})\b/g,
+  /\b([A-Z]\d{8}|\d{4}-\d{4}|\d{8,9})\b/g,
+  /\b(?:brokerage|ira|individual|joint|trust|account)\s+(-\d{4})(?![\d.,])/gi,
 ];
 const CASH = /^(cash|cash & cash investments|cash and cash investments|cash balance|core|bank sweep|sweep|cash & sweep.*|(fdic[- ])?insured deposit.*|bank deposit.*|held in (cash|fcash|money market)|pending activity)$/i;
 const TOTAL = /^((account|grand|sub|household|portfolio)[ -]?)?totals?\b/i;
@@ -106,18 +107,26 @@ export interface Trade {
 }
 export interface Statement {
   asOf: Day | null;
+  /** The oldest and the newest day of the holdings and cash that count. The prices are from then. */
+  prices: readonly [Day, Day] | null;
   accounts: { kind: Kind | null; cash: number }[];
   holdings: Holding[];
   /** Purchases listed in a table of activity. */
   bought: Trade[];
+  /** Headings that are known ones, so that nobody's name can be among them, and how many others were left out. */
   kept: string[];
   dropped: string[];
+  unnamed: number;
   /** Rows that could not be used, by what they were. */
   skipped: Map<string, number>;
   /** Files without a table of investments. */
   unread: number;
   /** Older holdings that were left out, because another file has newer ones of the same account. */
   older: { account: number; day: Day }[];
+  /** Accounts with holdings or cash from a day that no file gives. */
+  dayless: number;
+  /** Files that were opened twice. */
+  copies: number;
   /** What the files leave open about which holdings belong to one account. */
   unclear: Unclear[];
 }
@@ -126,12 +135,13 @@ export class Unreadable extends Error {}
 
 type Rows = readonly (readonly string[])[];
 
-/** Several files are read as one: an account that is in more than one of them counts once, as the newest one shows it. */
+/** Several files are read as one: an account that is certainly in more than one of them counts once, as the newest one shows it. */
 export function readStatement(files: readonly { rows: Rows; name?: string }[]): Statement {
-  const out: Statement = { asOf: null, accounts: [], holdings: [], bought: [], kept: [], dropped: [], skipped: new Map(), unread: 0, older: [], unclear: [] };
-  const readings: Reading[] = [];
+  const out: Statement = { asOf: null, prices: null, accounts: [], holdings: [], bought: [], kept: [], dropped: [], unnamed: 0, skipped: new Map(), unread: 0, older: [], dayless: 0, copies: 0, unclear: [] };
+  const unknown = new Set<string>();
+  const read: List[][] = [];
   for (const [file, { rows, name = "" }] of files.entries()) {
-    const found = readRows(rows, out, file);
+    const found = readRows(rows, out, unknown, file);
     if (!found) {
       out.unread++;
       continue;
@@ -139,46 +149,48 @@ export function readStatement(files: readonly { rows: Rows; name?: string }[]): 
     // Brokerages also put the date into the name of the file. Of several files, the newest says what day it is.
     const asOf = found.asOf ?? dateInName(name);
     if (asOf) out.asOf = Math.max(out.asOf ?? 0, asOf);
-    readings.push(...found.readings.map((r) => ({ ...r, pages: r.pages.map((p) => ({ ...p, day: p.day ?? asOf })) })));
+    read.push(found.lists.map((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, day: p.day ?? asOf })) })));
   }
   if (out.unread === files.length)
     throw new Unreadable("No table of investments was found here. The file needs a heading for the symbol and one for the number of shares, and files from a bank have neither. For savings, the Idle cash page works with any balance.");
-  const { accounts, unclear } = accountsOf(readings);
+  const { accounts, unclear, copies } = accountsOf(read);
   for (const [account, { kind, page, bought, older }] of accounts.entries()) {
-    out.accounts.push({ kind, cash: page.cash });
-    out.holdings.push(...page.holdings.map((h) => ({ account, ...h })));
+    out.accounts.push({ kind, cash: page?.cash ?? 0 });
+    out.holdings.push(...(page?.holdings ?? []).map((h) => ({ account, ...h })));
     out.bought.push(...bought.map((t) => ({ account, ...t })));
-    out.older.push(...uniq(older).map((day) => ({ account, day })));
-    for (const why of page.skipped) skip(out, why);
+    out.older.push(...older.map((day) => ({ account, day })));
+    for (const why of page?.skipped ?? []) skip(out, why);
   }
-  out.unclear = unclear;
-  out.kept = uniq(out.kept);
-  out.dropped = uniq(out.dropped).filter((heading) => !out.kept.includes(heading));
-  return out;
+  const days = accounts.flatMap((a) => a.page?.day ?? []);
+  return {
+    ...out,
+    prices: days.length ? [Math.min(...days), Math.max(...days)] : null,
+    kept: uniq(out.kept),
+    dropped: uniq(out.dropped).filter((heading) => !out.kept.includes(heading)),
+    unnamed: unknown.size,
+    dayless: accounts.filter((a) => a.page?.day === null).length,
+    copies,
+    unclear,
+  };
 }
 
 const skip = (out: Statement, why: string) => out.skipped.set(why, (out.skipped.get(why) ?? 0) + 1);
 
 /** What one file says about each account in it. Null when there is no table in it. */
-function readRows(rows: Rows, out: Statement, file: number): { asOf: Day | null; readings: Reading[] } | null {
-  const readings: Reading[] = [];
-  const seen = new Map<string, Reading>();
-  const readingFor = (key: string, shown: string, name: string, kind: Kind | null): Reading => {
-    let reading = seen.get(key);
-    if (!reading) {
-      const number = numberIn(shown);
-      const same = number ? readings.filter((r) => r.number && isSame(r.number, number) && fits(r.kind, kind)) : [];
-      if (same.length === 1) reading = same[0];
-      else readings.push((reading = { file, number, name: name.toLowerCase(), kind: null, pages: [], bought: [] }));
-      if (number?.whole) reading.number = number;
-      seen.set(key, reading);
-    }
-    reading.kind ??= kind;
-    return reading;
+function readRows(rows: Rows, out: Statement, unknown: Set<string>, file: number): { asOf: Day | null; lists: List[] } | null {
+  const seen: { key: string; list: List }[] = [];
+  /** A whole number tells accounts apart, unless one of them is for retirement. Without one, any difference in the words does. */
+  const listFor = (text: string, shown: string, beside: string, kind: Kind | null): List => {
+    const number = numberIn(shown);
+    const key = number?.whole ? idOf(number) : text;
+    let list = seen.find((s) => s.key === key && (!kind || !s.list.kind || s.list.kind === kind))?.list;
+    if (!list) seen.push({ key, list: (list = { file, number, words: wordsIn(`${letterhead} ${section.about}`, beside), kind: null, pages: [], bought: [] }) });
+    list.kind ??= kind;
+    return list;
   };
-  const pageFor = (reading: Reading, day: Day | null): Page => {
-    let page = reading.pages.find((p) => p.day === day);
-    if (!page) reading.pages.push((page = { day, holdings: [], cash: 0, skipped: [] }));
+  const pageFor = (list: List, day: Day | null): Page => {
+    let page = list.pages.find((p) => p.day === day);
+    if (!page) list.pages.push((page = { day, holdings: [], cash: 0, skipped: [] }));
     return page;
   };
 
@@ -188,7 +200,9 @@ function readRows(rows: Rows, out: Statement, file: number): { asOf: Day | null;
   /** Interactive Brokers lists trades without a word for buying: a sale is a negative number of shares. */
   let signed = false;
   let lead: string[] = [];
-  let section = { number: "", about: "" };
+  /** The lines above the first table that are not about one account, and those that started this account. */
+  let letterhead = "";
+  let section = { number: "", shown: "", about: "" };
   let asOf: Day | null = null;
   /** The day of the table, where one file has several. */
   let tableDay: Day | null = null;
@@ -200,12 +214,19 @@ function readRows(rows: Rows, out: Statement, file: number): { asOf: Day | null;
       columns = fields.map((f, i) => (f && fields.indexOf(f) === i ? f : null));
       signed = columns.includes("date") && !columns.includes("action") && row.some((heading) => plainly(heading) === "date/time");
       isActivity = signed || (columns.includes("date") && columns.includes("action"));
-      for (const [i, heading] of row.entries()) if (heading) ((isActivity ? TRADES : HOLDINGS).has(columns[i]) ? out.kept : out.dropped).push(heading);
+      for (const [i, heading] of row.entries()) {
+        if (!heading) continue;
+        // What stands in brackets is not checked, so it is not shown.
+        if (fields[i]) ((isActivity ? TRADES : HOLDINGS).has(columns[i]) ? out.kept : out.dropped).push(heading.replace(/\(.*?\)/g, "").trim());
+        else unknown.add(heading);
+      }
       // Lines that say whose account it is are short. Longer ones are advice and small print.
       const text = lead.filter((line) => line.match(/\S*\w\S*/g)!.length < 15).join(" ");
-      const number = ACCOUNT_IN_TEXT.map((p) => p.exec(text)?.[1]).find(Boolean);
+      const numbers = ACCOUNT_IN_TEXT.map((p) => uniq([...text.matchAll(p)].map((m) => m[1]))).find((all) => all.length) ?? [];
+      const [number] = numbers;
+      if (!tables) letterhead = lead.filter((line) => text.includes(line) && !kindOf(line) && !ACCOUNT_IN_TEXT.some((p) => line.search(p) >= 0)).join(" ");
       const [was, is] = [kindOf(section.about), kindOf(text)];
-      if (number) section = { number, about: text };
+      if (number) section = { number, shown: numbers.length > 1 ? "" : number, about: text };
       // "Roth IRA" above a table starts another account, unless this one has a number and a kind already.
       else if (is && is !== was && !(was && section.number)) section = { ...section, about: text };
       const day = dateIn(lead, tables++ === 0);
@@ -234,10 +255,11 @@ function readRows(rows: Rows, out: Statement, file: number): { asOf: Day | null;
 
     const about = `${cell("accountType")} ${cell("owner")} ${cell("account")}`.trim();
     // Without a number, the name and the kind of an account tell it from the others.
-    const reading = readingFor(cell("account") || `${section.number || section.about} ${about}`, cell("account") || section.number, about, kindOf(about) ?? kindOf(section.about));
+    const shown = numberIn(cell("account")) ? cell("account") : section.shown;
+    const list = listFor(`${section.number || (cell("account") ? "" : section.about)} ${about}`, shown, `${cell("household")} ${about}`, kindOf(about) ?? kindOf(section.about));
     const rowDay = parseDate(cell("asOf"));
     asOf ??= rowDay;
-    const page = () => pageFor(reading, rowDay ?? tableDay);
+    const page = () => pageFor(list, rowDay ?? tableDay);
     const option = OPTION.test(label) || OPTION.test(cell("description"));
 
     if (isActivity) {
@@ -247,7 +269,7 @@ function readRows(rows: Rows, out: Statement, file: number): { asOf: Day | null;
       const day = parseDate(cell("date").replace(/^.*\bas of\s+/i, ""));
       if (option || !symbol) skip(out, option ? "option" : "trade without a symbol");
       else if (day === null) skip(out, "trade without a date");
-      else reading.bought.push({ symbol, shares: Math.abs(shares), day });
+      else list.bought.push({ symbol, shares: Math.abs(shares), day });
       continue;
     }
     if (isCash) {
@@ -263,5 +285,5 @@ function readRows(rows: Rows, out: Statement, file: number): { asOf: Day | null;
       page().holdings.push({ symbol, shares, cost, bought: parseDate(cell("bought")), worth: worth ?? valueOf(shares, cell("price")) });
     }
   }
-  return columns && { asOf: asOf ?? dateIn(lead), readings };
+  return columns && { asOf: asOf ?? dateIn(lead), lists: seen.map((s) => s.list) };
 }

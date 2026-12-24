@@ -38,13 +38,20 @@ describe("the page about a client", () => {
     expect(HOW_LISTED).toContain("waits for the first day on which no recent purchase blocks it");
     expect(HOW_LISTED).not.toContain("slightly");
   });
+  it("keeps the same interest in the list as on a client's own page", () => {
+    for (const [i, h] of households().entries()) {
+      const { interest, kept } = check(h);
+      if (interest) expect([h.code, kept]).toEqual([h.code, chancesOf(SAMPLES[i], startFor(SAMPLES[i])).kept]);
+    }
+    expect(households().map(check).filter((f) => f.interest)).not.toHaveLength(0);
+  });
   it("warns about files it cannot tell apart, on the page about losses as well", () => {
     const table = (line: string) => ({ rows: parseCsv(`Symbol,Quantity,Cost Basis,Date Acquired,Market Value\n${line}`) });
-    const statement = readStatement([table("NKE,100,14000,12/31/2021,3540"), table("NKE,50,6000,03/31/2022,1770")]);
+    const statement = readStatement([table("NKE,100,14000,12/31/2021,3540"), table("NKE,100,14000,12/31/2021,3540\nPFE,50,2500,03/31/2022,1430")]);
     const client = fromFile(statement, "file-1", "Your file");
     const work = startFor(client);
-    const [warning] = warnings(statement);
-    expect(warning).toContain("could be about the same account");
+    const [warning] = warnings(client);
+    expect(warning).toContain("may show the same account");
     expect(checks(client, work, saleOf(client, work)).find((c) => c.about === "Other accounts")!.text).toContain(warning);
     expect(readingNotes(statement, client.file!.findings).find((n) => n.about === "Assumed")!.text).toContain("Two accounts did not say what kind they are, and count as ordinary ones.");
   });

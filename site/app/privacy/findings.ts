@@ -30,6 +30,8 @@ export interface Findings {
   undated: ReadonlySet<string>;
   /** The last purchase with a date. No file can be older than that. */
   newest: number;
+  /** Purchases in accounts of no stated type. If one blocks a loss, nobody knows whether that is for good or only for now. */
+  unplaced: ReadonlySet<string>;
   /** Whether some of the same thing was bought on a day the file does not give, and that could be within 30 days of this sale. */
   unsure: (ticker: string, on: Day) => boolean;
   /** Holdings in ordinary accounts that lack a cost or a value. */
@@ -55,18 +57,24 @@ export function findingsOf(s: Statement): Findings {
   });
   const losing = lots.filter((l) => worthOf(l) < l.cost);
 
+  const unplaced = new Set<string>();
   const idOf = new Map(complete.map((h, i) => [h, lots[i].id]));
   const newest = Math.max(0, ...theirs.map((h) => h.bought ?? 0), ...s.bought.map((t) => t.day));
   const since = Math.max(s.asOf ?? 0, newest) - WASH_DAYS;
   const dated = theirs.filter((h) => h.bought !== null && h.bought >= since);
-  const bought = dated.map((h, i): Purchase => ({ id: idOf.get(h) ?? `held-${i}`, ticker: h.symbol, day: h.bought!, shares: h.shares, ira: ira(h.account) }));
+  const bought: Purchase[] = [];
+  const add = (id: string, { account, symbol }: { account: number; symbol: string }, day: Day, shares: number) => {
+    bought.push({ id, ticker: symbol, day, shares, ira: ira(account) });
+    if (kind(account) === null) unplaced.add(id);
+  };
+  for (const [i, h] of dated.entries()) add(idOf.get(h) ?? `held-${i}`, h, h.bought!, h.shares);
   // The same purchase can stand in a list of holdings and in a list of trades of one account. Only what the holdings lack is added.
   const sameDay = groupBy(s.bought.filter((t) => t.day >= since && kind(t.account) !== "other"), (t) => `${t.account} ${t.symbol} ${t.day}`);
   for (const [key, trades] of Object.entries(sameDay)) {
     const { account, symbol, day } = trades[0];
     const held = sum(dated.filter((h) => h.account === account && h.symbol === symbol && h.bought === day), (h) => h.shares);
     const more = sum(trades, (t) => t.shares) - held;
-    if (more >= ROUNDING) bought.push({ id: `trade ${key}`, ticker: symbol, day, shares: more, ira: ira(account) });
+    if (more >= ROUNDING) add(`trade ${key}`, trades[0], day, more);
   }
   const noDay = new Set(theirs.filter((h) => h.bought === null).map((h) => groupOf(h.symbol)));
 
@@ -83,6 +91,7 @@ export function findingsOf(s: Statement): Findings {
     untyped: accounts.filter((a) => a.kind === null).length,
     undated,
     newest,
+    unplaced,
     // Whatever is in the file was bought by the day it describes.
     unsure: (ticker, on) => noDay.has(groupOf(ticker)) && (s.asOf === null || on - s.asOf <= WASH_DAYS),
     incomplete: taxed.length - complete.length,

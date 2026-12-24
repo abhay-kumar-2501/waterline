@@ -38,7 +38,7 @@ export default function Clients() {
   return (
     <Bench place="tool" answer={empty?.title ?? answer(chances)}>
       {empty && <p className="mt-4 max-w-measure text-body-phone sm:text-body">{empty.instead}</p>}
-      {read && warnings(read.statement).map((text) => (
+      {warnings(client).map((text) => (
         <p key={text} className="mt-4 max-w-measure text-small">
           {text}
         </p>
@@ -318,7 +318,7 @@ function Twice() {
       <div className="max-w-measure space-y-3 text-small">
         <p>
           One way follows the official worksheets line by line. The other stacks up the year's income, cuts it wherever a rate changes and adds the pieces. Each of the{" "}
-          {CLIENTS} sample clients gets {inWords(BILLS_EACH)} bills: for the year as it stands, after the sales, and with the extra interest.{" "}
+          {CLIENTS} sample clients gets {inWords(BILLS_EACH)} bills: for the year as it stands, after the sales, with a year of the account's interest and with that of Treasury bills.{" "}
           {agree === bills ? `All ${count(bills)}` : `${count(agree)} of ${count(bills)}`} agree to the cent.
         </p>
         <p>

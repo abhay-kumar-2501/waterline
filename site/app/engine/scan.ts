@@ -1,6 +1,6 @@
 /** Every purchase of every sample client against today's prices, the wash-sale rule and the client's own tax return. */
 import type { Household } from "../data/samples.ts";
-import { WORTH_MOVING, yearAhead } from "./cash.ts";
+import { simpleInterest, WORTH_MOVING, yearAhead } from "./cash.ts";
 import { longTermFrom, type Day } from "./dates.ts";
 import { sum } from "./exact.ts";
 import { byTerm, clearDay, sell, worthOf, type Lot } from "./lots.ts";
@@ -33,11 +33,11 @@ export interface Finding {
   first: Day;
   /** Long-term profit that could still be taken this year at the 0% rate, because the income is low. */
   free: number;
-  /** Each bill worked out a second way: as things are, after the sales, and with the interest. How many of them agree? */
+  /** Each bill worked out a second way: as things are, after the sales, with the account's interest and with that of bills. How many of them agree? */
   agree: number;
 }
 /** Tax bills behind each client's figures. */
-export const BILLS_EACH = 3;
+export const BILLS_EACH = 4;
 
 export function check(household: Household): Finding {
   const { year, lots, recent, cash, rate } = household;
@@ -47,11 +47,13 @@ export function check(household: Household): Finding {
     .sort((a, b) => b.loss - a.loss);
   const then = after(household, sales);
   const more = yearAhead(cash, rate);
-  const richer: Return = { ...year, interest: year.interest + Math.max(0, more) };
-  const [before, less, paid] = [taxReturn(year), taxReturn(then), taxReturn(richer)];
+  // The account's own interest is taxed as well, and can lift the interest from bills into a higher rate.
+  const inAccount: Return = { ...year, interest: year.interest + simpleInterest(cash, rate, 365) };
+  const inBills: Return = { ...inAccount, interest: inAccount.interest + Math.max(0, more) };
+  const [before, less, stays, moves] = [year, then, inAccount, inBills].map(taxReturn);
   const saved = before.total - less.total;
   const moving = more >= WORTH_MOVING;
-  const kept = moving ? more - (paid.total - before.total) : 0;
+  const kept = moving ? more - (moves.total - stays.total) : 0;
   return {
     household,
     sales,
@@ -65,7 +67,7 @@ export function check(household: Household): Finding {
     waiting: sales.filter((s) => s.on > TODAY).length,
     first: Math.min(...sales.map((s) => s.on)),
     free: untaxedProfit(year, lots, TODAY),
-    agree: Number(same(year, before)) + Number(same(then, less)) + Number(same(richer, paid)),
+    agree: sum([[year, before], [then, less], [inAccount, stays], [inBills, moves]] as const, ([r, t]) => Number(same(r, t))),
   };
 }
 
