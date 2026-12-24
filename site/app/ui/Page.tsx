@@ -1,5 +1,5 @@
 import { Children, isValidElement, useEffect, useRef, type ReactNode } from "react";
-import { SECTIONS, whereToStart, type Section as SectionId } from "../router.ts";
+import { SECTIONS, whereToStart, type Place, type Section as SectionId } from "../router.ts";
 
 /** Room at the sides, shared by everything that is not full width. */
 export const frame = "mx-auto w-full max-w-page px-5 sm:px-8";
@@ -44,15 +44,20 @@ export function Page({ id, title, lede, children }: { id: SectionId; title: Reac
       </h1>
       <Lede>{lede}</Lede>
       {children}
-      <a href={`#${next?.id ?? "tool"}`} className="group mt-20 flex items-baseline justify-between gap-6 border-t-2 border-ink pt-5 sm:mt-28">
-        <span className="text-title-phone font-[620] flared group-hover:underline group-hover:decoration-2 group-hover:underline-offset-8 sm:text-title">
-          {next?.name ?? "Now open the tool, and use your own numbers"}
-        </span>
-        <Arrow className="w-10 shrink-0 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" />
-      </a>
+      <Onward to={next?.id ?? "tool"} className="mt-20 sm:mt-28">
+        {next?.name ?? "Now open your own file in the tool"}
+      </Onward>
     </article>
   );
 }
+
+/** The way on at the foot of a page. */
+export const Onward = ({ to, className = "mt-10", children }: { to: Place; className?: string; children: ReactNode }) => (
+  <a href={`#${to}`} className={`group flex items-baseline justify-between gap-6 border-t-2 border-ink pt-5 ${className}`}>
+    <span className="text-title-phone font-[620] flared group-hover:underline group-hover:decoration-2 group-hover:underline-offset-8 sm:text-title">{children}</span>
+    <Arrow className="w-10 shrink-0 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" />
+  </a>
+);
 
 export const Arrow = ({ className = "" }: { className?: string }) => (
   <svg viewBox="0 0 40 16" className={className} aria-hidden>

@@ -89,7 +89,7 @@ export default function InsideTheFunds() {
             <Say>
               Put the <Choice label="First fund" value={pair.a} onChange={(a) => setPair({ ...pair, a })} options={options} />
               {owned(a) && !owned(b) && ", which this portfolio owns,"} next to the <Choice label="Second fund" value={pair.b} onChange={(b) => setPair({ ...pair, b })} options={options} />
-              {owned(b) && a !== b && (owned(a) ? ", both of which it owns" : ", which this portfolio owns")}.{" "}
+              {owned(b) && a !== b && (owned(a) ? ", both of which this portfolio owns" : ", which this portfolio owns")}.{" "}
               {shared.length
                 ? `Of every $100 in each, ${dollarsAndCents(Math.round((same * 10_000) / WHOLE))} goes to the same ${shared.length > 1 ? `companies, ${inWords(shared.length)} of them` : "company"}.`
                 : "They have no company in common."}
@@ -159,7 +159,7 @@ function sources(direct: number, inside: Exposure["through"]): string {
   if (!direct) return `Nobody chose it: ${inside.length > 1 ? `it came as ${through}` : `all ${through}`}.`;
   if (!inside.length) return "All of it is in shares bought directly.";
   if (inside.length === 1) return `Shares bought directly make up ${dollars(direct)}, and there is another ${through}.`;
-  return `Shares bought directly make up ${dollars(direct)}, and there is ${through}. If every one of those shares were sold, ${hidden} would still be there.`;
+  return `Shares bought directly make up ${dollars(direct)}, and there is ${through}. If the shares were sold, ${hidden} would still be there.`;
 }
 
 /** Lines may not break inside "Nasdaq-100" or after "S&P". */
