@@ -21,7 +21,7 @@ export const COLUMNS = ["Account Number", "Account Name", "Symbol", "Description
 const us = (on: number) => iso(on).replace(/(\d+)-(\d+)-(\d+)/, "$2/$3/$1");
 const NOTES: Record<string, string> = { "NKE-2021-12-31": "Harold's bonus", "NVDA-2019-12-31": "Maya's college" };
 
-/** Her retirement account was filled at the end of 2020. His came from a former employer's plan this summer, and everything in it was bought that day. */
+/** The first retirement account was filled at the end of 2020. The second came from a former employer's plan this summer, and everything in it was bought that day. */
 const [FILLED, ROLLED_OVER] = [day("2020-12-31"), day("2026-08-14")];
 /** Each retirement holding, with the newest purchase on a line of its own. */
 const inRetirement = RETIREMENT.flatMap(({ ticker, shares: all }) => {

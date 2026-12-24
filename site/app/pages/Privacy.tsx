@@ -19,7 +19,7 @@ export default function Privacy() {
   return (
     <Page
       id="privacy"
-      title={line === AT_REST ? "A statement says who you are. Waterline never finds out" : "Now you know whose file it is. Waterline still doesn't"}
+      title={line >= AT_REST ? "A statement says whose money it is. Waterline never finds out" : "Now you know whose money it is. Waterline still doesn't"}
       lede={
         <p>
           To find a loss or a blocked sale, nobody needs a name. But the file a brokerage sends has names, an address and even a Social

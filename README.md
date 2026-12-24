@@ -1,15 +1,25 @@
 # Waterline
 
-Waterline finds the money a family's investments lose without anyone noticing: tax they could cancel, interest they never got, and a move to a better portfolio that costs less tax when it is spread over years.
+Waterline finds the money that investments lose without anyone noticing: tax that could be canceled, interest that was never earned and a move to a better mix of investments that costs less tax when it is spread over years.
 
 | Part | What it is |
 |---|---|
-| `site/` | The public website. Seven interactive pages about one invented family, with real prices, for anyone who wants to understand it |
-| `server/` and `web/` | The command center an advisor runs on their own computer, for a whole book of households |
+| The website, in `site/` | Explains it. Six interactive pages about one example portfolio, with real prices, for anyone who wants to understand it |
+| The tool, also in `site/` | Does the work. Five pages for an advisor, for one client at a time: a brokerage file, or one of 150 sample clients |
+| The command center, in `server/` and `web/` | The same kind of work for a whole book of clients, on the advisor's own computer |
 
-## The website
+## The website and the tool
 
-A folder of static files, with no server and no requests to other sites. [How it is built](site/docs/ARCHITECTURE.md) describes the pages, the look, the calculations and how they are proved.
+They are one folder of static files, with no server and no requests to other sites. A link at the top of each leads to the other. A brokerage file opened in the tool is read inside the browser, never sent anywhere, and forgotten when the tab closes. [How it is built](site/docs/ARCHITECTURE.md) describes the pages, the look, the calculations and how they are proved.
+
+### Put it on Vercel
+
+1. On Vercel, add a new project and import this repository.
+2. Leave every setting as it is, with the root directory at the top of the repository, and deploy.
+
+`vercel.json` holds the settings: how to build the site, how long browsers may keep each file, and a policy that stops the pages from loading anything from elsewhere. From then on, Vercel builds the site again after every push. GitHub tests each push too, but Vercel does not wait for the result.
+
+### Or on any other host
 
 Needs Node 22.22 or later.
 
@@ -17,7 +27,13 @@ Needs Node 22.22 or later.
 npm --prefix site ci && npm --prefix site run build
 ```
 
-The finished site is in `site/dist`. Put that folder on any web host. Once GitHub Pages is on, with GitHub Actions as its source, every push to `main` tests the site, builds it and puts it live. To work on it instead:
+The finished site is in `site/dist`. Put what is in that folder on any host for static files, at the top of a domain or in a folder of one. It works without the headers in `vercel.json`, but they are worth copying if the host allows it.
+
+### Work on it
+
+```bash
+npm --prefix site ci
+```
 
 ```bash
 npm --prefix site run dev

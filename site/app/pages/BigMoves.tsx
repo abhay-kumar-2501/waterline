@@ -159,9 +159,9 @@ function LeftOut({ input, plan }: { input: PlanInput; plan: Plan }) {
           ` That is hardest in ${heavy.year}, when ${rest >= 1_00 ? `${dollars(heavy.added)} for the sales and ${dollars(rest)} for everything else have` : `${dollars(heavy.added)} for the sales has`} to come out of the ${dollars(heavy.comesIn)} that ${input.pension ? "the pension and " : ""}the investments pay.`}
       </p>
       <p>
-        Some of the tax is only postponed: when the plan ends, {dollars(left)} of untaxed profit still sits in what is kept. The plan also
+        Some of the tax is only postponed: when the plan ends, {dollars(left)} of untaxed profit still sits in what you keep. The plan also
         replaces what the two pages before it suggest. It sells the same losing purchases and puts the same cash to work, but buys what
-        belongs there in the end, not a stand-in. So what those pages save does not come on top.
+        you want to own in the end, not a stand-in. So what those pages save does not come on top.
       </p>
       <p>Four things are not in the numbers, because they depend on where you live and how old you are.</p>
       <Terms items={besides} />

@@ -6,12 +6,25 @@ import { lookUp, type Library } from "./library.ts";
 import type { Plan, PlanInput } from "./plan.ts";
 import { openingPlan } from "./story.ts";
 
+/** What findPlan answers when nothing keeps every promise. Any other error means that the solver did not work. */
+export const NO_PLAN = "No plan was found.";
+
 type Reply = { id: number; plan?: Plan; error?: string };
 
 let worker: Worker | undefined;
 let last = 0;
 let working = false;
-const wake = () => (worker ??= new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" }));
+function wake(): Worker {
+  if (worker) return worker;
+  const fresh = new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" });
+  // One that could not load is not kept, so the next question starts another.
+  fresh.onerror = () => worker === fresh && drop();
+  return (worker = fresh);
+}
+function drop(): void {
+  worker?.terminate();
+  worker = undefined;
+}
 /** The library of plans, once it is there. Without a connection it never comes, and everything is solved here. */
 const fetchLibrary = () =>
   import("../data/plans.json").then(
@@ -25,24 +38,20 @@ export function prepareSolver(): void {
 }
 /** Solves away from the page. A question that nobody waits for any more is dropped, so the next one starts at once. */
 function solve(input: PlanInput, done: (reply: Reply) => void): void {
-  if (working) {
-    worker?.terminate();
-    worker = undefined;
-  }
-  wake();
+  if (working) drop();
+  const solver = wake();
   working = true;
   const id = ++last;
   const finish = (reply: Reply) => {
     if (reply.id !== last) return;
     working = false;
+    // After any other error the solver itself may be broken.
+    if (reply.error && reply.error !== NO_PLAN) drop();
     done(reply);
   };
-  worker!.onmessage = ({ data }: MessageEvent<Reply>) => finish(data);
-  worker!.onerror = () => {
-    worker = undefined;
-    finish({ id, error: "The solver could not start in this browser." });
-  };
-  worker!.postMessage({ id, input });
+  solver.onmessage = ({ data }: MessageEvent<Reply>) => finish(data);
+  solver.onerror = () => finish({ id, error: "The solver could not start in this browser." });
+  solver.postMessage({ id, input });
 }
 
 const keyOf = (input: PlanInput) => JSON.stringify(input);
@@ -97,7 +106,7 @@ export function usePlan(input: PlanInput): Partial<Shown> & Solving {
           if (plan) known.set(key, plan);
           if (stale) return;
           if (plan) setShown({ input, plan });
-          else setFailed({ key, error: error ?? "No plan was found." });
+          else setFailed({ key, error: error ?? NO_PLAN });
         }),
       180,
     );
