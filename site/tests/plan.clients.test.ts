@@ -3,9 +3,10 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { anyFile, fileCase, largeFile, oddCases, sampleCase, type Case } from "../checks/clients.ts";
 import { start } from "../app/choices.ts";
 import { planFor, YEAR } from "../app/data/example.ts";
-import { day, iso, isTradingDay, longTermFrom, WASH_DAYS, yearOf } from "../app/engine/dates.ts";
+import { day, iso, isTradingDay, WASH_DAYS, yearOf } from "../app/engine/dates.ts";
 import { sum } from "../app/engine/exact.ts";
-import { findPlan, isDone, planFrom, returnFor, worthIn, type Plan, type PlanInput, type Trade } from "../app/engine/plan.ts";
+import { allAtOnce, atOnceIn, findPlan, isDone, planFrom, returnFor, worthIn, type Plan, type PlanInput, type Trade } from "../app/engine/plan.ts";
+import { priceToday } from "../app/engine/market.ts";
 import { groupOf } from "../app/engine/same.ts";
 import { taxReturn, type Return } from "../app/engine/tax.ts";
 import { generator } from "../app/random.ts";
@@ -41,7 +42,6 @@ function broken(input: PlanInput, plan: Plan): string[] {
       const after = left.get(s.lot)! - s.shares;
       left.set(s.lot, after);
       if (after < 0 || (after > 0 && (after < 1000 || s.shares % 1000))) say(`${s.shares} thousandths of ${s.ticker} sold`);
-      if (s.gain > 1 && y.on < longTermFrom(s.lot.bought)) say(`short-term profit on ${s.ticker}`);
     }
     for (const s of y.sold.filter((x) => x.gain < -1)) {
       const same = (t: string) => groupOf(t) === groupOf(s.ticker);
@@ -110,6 +110,71 @@ describe("large holdings and large files", () => {
     const { within: pieces } = makePlan({ ...input, lots: input.lots.map(({ of, ...l }) => l) });
     expect(input.lots.length).toBeLessThan(120);
     expect(within).toBeGreaterThan(pieces);
+  });
+});
+
+/** The most tax that selling everything at once adds to any one year: also to later ones, whose losses from before it uses up. */
+function dearestAtOnce(input: PlanInput): number {
+  let { total, carryShort, carryLong } = atOnceIn(input);
+  let most = total - taxReturn(returnFor(input, yearOf(input.from))).total;
+  for (let year = yearOf(input.from) + 1; year <= input.finish; year++) {
+    const without = returnFor(input, year);
+    ({ total, carryShort, carryLong } = taxReturn({ ...without, carriedShort: carryShort, carriedLong: carryLong }));
+    most = Math.max(most, total - taxReturn(without).total);
+  }
+  return most;
+}
+
+describe("profits on what was bought within a year", () => {
+  const odd = (about: string) => oddCases().find((c) => c.about === about)!.input;
+  it("are taken when their tax fits the limit", () => {
+    const input = odd("a short-term profit that fits the limit");
+    const plan = makePlan(input);
+    // $50,000 taxed like wages. Waiting until it is long-term would leave $200,000 in one stock for a year.
+    expect(allAtOnce(input)).toBe(plan.years[0].added);
+    expect(plan.years[0].added).toBeGreaterThan(9_000_00);
+    expect(isDone(plan.years[0])).toBe(true);
+  });
+  it("never make a plan slower than selling everything at once", () => {
+    for (let i = 0; i < 25; i++) {
+      const { whole, between, pick } = generator(70 + i);
+      const all = Array.from({ length: whole(1, 4) }, (_, k) => {
+        const worth = whole(5, 300) * 1000;
+        return { id: `${k}`, ticker: ["NVDA", "AAPL", "MSFT", "DIS"][k], bought: day("2026-09-30") - pick([whole(40, 300), whole(400, 3_000)]), shares: worth, cost: Math.round(between(0.4, 1.6) * priceToday(["NVDA", "AAPL", "MSFT", "DIS"][k]) * (worth / 1000)) };
+      });
+      const input: PlanInput = { ...planFor({ ...start.move, finish: 2028 }, { ...YEAR, short: whole(-40, 40) * 1_000_00, long: whole(-40, 40) * 1_000_00, carriedLong: pick([0, 30_000_00]) }), lots: all, retirement: [], cash: 0, reserve: 0, recent: [], limit: 0 };
+      const limit = Math.max(0, dearestAtOnce(input)) + 100;
+      const [first] = makePlan({ ...input, limit }).years;
+      // Only what is too little for another share, or for a purchase, may stay in cash.
+      expect([i, first.holdings]).toEqual([i, expect.not.objectContaining({ [all[0].ticker]: expect.anything() })]);
+      expect(sum(first.sold, (t) => t.shares)).toBe(sum(all, (l) => l.shares));
+    }
+  });
+});
+
+describe("losses from earlier years", () => {
+  it("are the client's own, and no saving of the plan", () => {
+    const input = oddCases().find((c) => c.about === "in place, with losses from earlier years")!.input;
+    const plan = makePlan(input);
+    expect(plan.years.map((y) => [y.sold.length, y.added])).toEqual(plan.years.map(() => [0, 0]));
+    expect(plan.total).toBe(0);
+    // $3,000 of them lowers the tax on wages every year, with or without a plan.
+    expect(plan.years.map((y) => y.taxes.carriedLong)).toEqual([100_000_00, 97_000_00, 94_000_00, 91_000_00]);
+    expect(plan.years.map((y) => returnFor(input, y.year).carriedLong)).toEqual([100_000_00, 97_000_00, 94_000_00, 91_000_00]);
+  });
+  it("are kept apart, the short-term ones first", () => {
+    const input = planFor({ ...start.move, finish: 2029 }, { ...YEAR, long: 0, carriedShort: 5_000_00, carriedLong: 4_000_00 });
+    expect([2026, 2027, 2028, 2029, 2030].map((year) => returnFor(input, year)).map((r) => [r.carriedShort, r.carriedLong])).toEqual([[5_000_00, 4_000_00], [2_000_00, 4_000_00], [0, 3_000_00], [0, 0], [0, 0]]);
+  });
+  it("cost tax when the plan uses them up", () => {
+    // Without the plan they would have lowered the tax of later years, so a limit of nothing leaves them alone.
+    const base = oddCases().find((c) => c.about === "losses of both kinds from earlier years")!.input;
+    for (const limit of [0, 500_00, 2_000_00]) {
+      const input = { ...base, limit };
+      const plan = makePlan(input);
+      expect(broken(input, plan)).toEqual([]);
+      plan.years.forEach((y) => expect(y.added).toBe(taxReturn(y.taxes).total - taxReturn(returnFor(input, y.year)).total));
+    }
   });
 });
 
