@@ -1,6 +1,6 @@
 /**
  * `npm run check:funds`: has funds.py read the raw SEC filings again and work out fund overlaps, the companies inside
- * the family's funds, prices and interest without any of the site's code. Needs the filings `npm run data` downloads.
+ * the example's funds, prices and interest without any of the site's code. Needs the filings `npm run data` downloads.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";

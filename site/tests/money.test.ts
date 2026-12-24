@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CASH, CASH_RATE, CASH_SINCE, HOLDINGS, LOTS, wealth, YEAR } from "../app/data/example.ts";
-import { CLIENTS, households } from "../app/data/samples.ts";
+import { CLIENTS, sampleClients } from "../app/data/samples.ts";
 import { idleCash, stateTaxToSwitch, yearAhead } from "../app/engine/cash.ts";
 import { mulDiv } from "../app/engine/exact.ts";
 import { compare, companyName, companyOf, FUNDS, lookThrough, WHOLE } from "../app/engine/funds.ts";
@@ -76,7 +76,7 @@ describe("looking inside funds", () => {
     expect(weigh("XLY", "AMZN") + weigh("XLY", "Tesla")).toBeCloseTo(0.4, 1);
     expect(weigh("XLC", "DIS")).toBeGreaterThan(0.01);
   });
-  it("finds the family's largest company", () => {
+  it("finds the example's largest company", () => {
     const owned = lookThrough(HOLDINGS);
     expect(largest).toEqual({ name: "Nvidia", total: 298_433_50, ways: 3 });
     expect({ name: companyName(owned[0].company), total: owned[0].total, ways: owned[0].through.length }).toEqual(largest);
@@ -89,13 +89,13 @@ describe("looking inside funds", () => {
 const sum = (all: readonly number[]) => all.reduce((a, b) => a + b, 0);
 
 describe("150 sample clients", () => {
-  const all = households();
+  const all = sampleClients();
   const { findings, purchases } = scan(all);
   it("are the same every time, with the example among them", () => {
     expect(all).toHaveLength(CLIENTS);
     expect(new Set(all.map((h) => h.code)).size).toBe(CLIENTS);
-    expect(households()).toEqual(all);
-    const known = findings.filter((f) => f.household.known);
+    expect(sampleClients()).toEqual(all);
+    const known = findings.filter((f) => f.sample.known);
     expect(known.map((f) => [f.saved, f.interest, f.kept, f.gain, f.sales.length])).toEqual([[12_834_28, 5_754_37, 4_154_65, 16_988_93, 10]]);
   });
   it("have prices for everything they own", () => {
@@ -104,7 +104,7 @@ describe("150 sample clients", () => {
   });
   it("know which of their sales can go today, and which wait for a purchase to grow old", () => {
     for (const f of findings) {
-      const counts = (on: number, sales = f.sales) => sum(sales.flatMap((s) => sell([s.lot], on, f.household.recent)).map((s) => s.blocked));
+      const counts = (on: number, sales = f.sales) => sum(sales.flatMap((s) => sell([s.lot], on, f.sample.recent)).map((s) => s.blocked));
       const now = f.sales.filter((s) => s.on <= TODAY);
       expect(f.waiting).toBe(f.sales.length - now.length);
       expect(counts(TODAY, now)).toBe(0);
@@ -117,8 +117,8 @@ describe("150 sample clients", () => {
   it("need no more sales than it takes to save nearly everything", () => {
     for (const f of findings.filter((x) => x.saved)) {
       const { sales, saved } = enough(f);
-      const { short, long } = byTerm(f.sales.slice(0, sales).flatMap((s) => sell([s.lot], s.on, f.household.recent)));
-      const { year } = f.household;
+      const { short, long } = byTerm(f.sales.slice(0, sales).flatMap((s) => sell([s.lot], s.on, f.sample.recent)));
+      const { year } = f.sample;
       expect(f.before.total - taxReturn({ ...year, short: year.short + short, long: year.long + long }).total).toBe(saved);
       expect(saved).toBeGreaterThanOrEqual(0.99 * f.saved);
     }
@@ -130,7 +130,7 @@ describe("150 sample clients", () => {
       expect(f.kept).toBeLessThanOrEqual(f.interest);
       expect(f.saved).toBeGreaterThanOrEqual(0);
       expect(f.saved).toBeLessThanOrEqual(f.before.total);
-      const { year } = f.household;
+      const { year } = f.sample;
       expect(taxReturn({ ...year, long: year.long + f.free }).total).toBe(f.before.total);
     }
   });

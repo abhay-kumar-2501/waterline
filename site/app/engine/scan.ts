@@ -1,5 +1,5 @@
 /** Every purchase of every sample client against today's prices, the wash-sale rule and the client's own tax return. */
-import type { Household } from "../data/samples.ts";
+import type { SampleClient } from "../data/samples.ts";
 import { simpleInterest, WORTH_MOVING, yearAhead } from "./cash.ts";
 import { longTermFrom, type Day } from "./dates.ts";
 import { sum } from "./exact.ts";
@@ -15,7 +15,7 @@ export interface Sale {
   on: Day;
 }
 export interface Finding {
-  household: Household;
+  sample: SampleClient;
   /** Every purchase under water, with the first day on which its loss counts in full. */
   sales: Sale[];
   losses: number;
@@ -39,13 +39,13 @@ export interface Finding {
 /** Tax bills behind each client's figures. */
 export const BILLS_EACH = 4;
 
-export function check(household: Household): Finding {
-  const { year, lots, recent, cash, rate } = household;
+export function check(sample: SampleClient): Finding {
+  const { year, lots, recent, cash, rate } = sample;
   const sales = lots
     .filter((l) => worthOf(l) < l.cost)
     .map((lot): Sale => ({ lot, loss: lot.cost - worthOf(lot), on: clearDay(lot.ticker, TODAY, recent) }))
     .sort((a, b) => b.loss - a.loss);
-  const then = after(household, sales);
+  const then = after(sample, sales);
   const more = yearAhead(cash, rate);
   // The account's own interest is taxed as well, and can lift the interest from bills into a higher rate.
   const inAccount: Return = { ...year, interest: year.interest + simpleInterest(cash, rate, 365) };
@@ -55,7 +55,7 @@ export function check(household: Household): Finding {
   const moving = more >= WORTH_MOVING;
   const kept = moving ? more - (moves.total - stays.total) : 0;
   return {
-    household,
+    sample,
     sales,
     losses: sum(sales, (s) => s.loss),
     before,
@@ -74,15 +74,15 @@ export function check(household: Household): Finding {
 const same = (r: Return, t: Tax): boolean => taxFromSlices(r) === t.total;
 
 /** A client's year after some of these sales, each on its own day. */
-function after({ year, recent }: Household, sales: readonly Sale[]): Return {
+function after({ year, recent }: SampleClient, sales: readonly Sale[]): Return {
   const { short, long } = byTerm(sales.flatMap((s) => sell([s.lot], s.on, recent)));
   return { ...year, short: year.short + short, long: year.long + long };
 }
 
 /** The fewest sales, from the largest loss down, that save nearly all of what every sale together would, and what they save. */
-export function enough({ household, sales, before, saved }: Finding): { sales: number; saved: number } {
+export function enough({ sample, sales, before, saved }: Finding): { sales: number; saved: number } {
   for (let n = 1; n < sales.length; n++) {
-    const some = before.total - taxReturn(after(household, sales.slice(0, n))).total;
+    const some = before.total - taxReturn(after(sample, sales.slice(0, n))).total;
     if (some >= 0.99 * saved) return { sales: n, saved: some };
   }
   return { sales: sales.length, saved };
@@ -118,7 +118,7 @@ export interface Scan {
   purchases: number;
   milliseconds: number;
 }
-export function scan(all: readonly Household[]): Scan {
+export function scan(all: readonly SampleClient[]): Scan {
   const started = performance.now();
   const findings = all.map(check);
   return { findings, purchases: sum(all, (h) => h.lots.length), milliseconds: performance.now() - started };

@@ -18,7 +18,7 @@ Wash sales: the shares sold at a loss and the shares acquired in the window are
 laid end to end on two lines, and share number n of one line meets share number
 n of the other.
 
-Later years: two families are followed, one that sells at a loss and one that
+Later years: two portfolios are followed, one that sells at a loss and one that
 does not, and their tax bills are compared.
 
 Money is whole cents and shares are whole thousandths of a share. Arithmetic is
@@ -281,7 +281,7 @@ def solve_sale(case):
 def solve_later(case):
     """What selling at a loss now does to this year's tax, and to a later year's.
 
-    Two families are followed that differ in one thing. The first keeps its
+    Two portfolios are followed that differ in one thing. The first keeps its
     shares until the later year. The second sells them now, puts the same money
     into new shares the same day, and sells those in the later year. So its cost
     is what the old shares sold for, with every loss that s.1091(d) moved into a

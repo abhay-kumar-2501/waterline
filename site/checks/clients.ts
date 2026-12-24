@@ -1,5 +1,5 @@
 /** Made-up clients for the checks and the tests: sample clients with changed settings, and brokerage files written out as text and read back in. */
-import { households } from "../app/data/samples.ts";
+import { sampleClients } from "../app/data/samples.ts";
 import { day, iso, type Day } from "../app/engine/dates.ts";
 import { LAW, type Status } from "../app/engine/law.ts";
 import { isPriced, priceToday, TICKERS } from "../app/engine/market.ts";
@@ -72,7 +72,7 @@ export function anyWork(client: Client, dice: ReturnType<typeof generator>): Wor
   return work;
 }
 
-const samples = households();
+const samples = sampleClients();
 /** Sample client number `index` with other settings, or as the tool opens it. */
 export function sampleCase(index: number, dice?: ReturnType<typeof generator>): Case {
   const client = fromSample(samples[index % samples.length], index % samples.length);

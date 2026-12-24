@@ -103,7 +103,7 @@ describe("the date of the sale", () => {
   });
 });
 
-describe("the family's losses", () => {
+describe("the example's losses", () => {
   const losers = LOTS.filter((l) => worthToday(l) < l.cost);
   const h = harvest(YEAR, losers, TODAY, [...RECENT, ...REINVESTED]);
   const retired: Return = { ...YEAR, wages: PENSION, long: 0 };

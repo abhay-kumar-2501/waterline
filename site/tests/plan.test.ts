@@ -63,7 +63,7 @@ describe("the library", () => {
   ])("holds what the solver finds: %o", (move) => {
     expect(makePlan(planFor(move))).toEqual(lookUp(library, planFor(move)));
   });
-  it("says nothing about another family's income", () => {
+  it("says nothing about another income", () => {
     expect(lookUp(library, planFor(start.move, { ...YEAR, wages: YEAR.wages + 100 }))).toBeUndefined();
     expect(lookUp(library, planFor({ ...start.move, pension: PENSION + 100 }))).toBeUndefined();
   });
@@ -78,10 +78,10 @@ describe("what the plan does outside the tax return", () => {
       single: [109_000, 137_000, 171_000, 205_000],
       head: [109_000, 137_000, 171_000, 205_000],
     };
-    const family = planFor(start.move);
+    const input = planFor(start.move);
     for (const status of ["joint", "single", "head"] as const) {
       const people = status === "joint" ? 2 : 1;
-      const yearly = (income: number) => premiumsAfter({ ...family, year: { ...YEAR, status } }, income);
+      const yearly = (income: number) => premiumsAfter({ ...input, year: { ...YEAR, status } }, income);
       above[status].forEach((line, i) => {
         expect(yearly(line * 100)).toBe(i ? extra[i - 1] * 12 * people : 0);
         expect(yearly(line * 100 + 1)).toBe(extra[i] * 12 * people);
