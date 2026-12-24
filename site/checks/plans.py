@@ -4,22 +4,26 @@
     python3 plans.py plans.json [bounds]
 
 Each plan is replayed from its share counts alone: every sale, purchase, date, cash balance and tax return is worked out
-again, with the tax from independent.py, and compared to the cent with what the plan claims.
+again, with the tax from independent.py, and compared to the cent with what the plan claims. Shares are whole thousandths
+and prices are fractions, so nothing is lost on the way.
 
 Then a separate model, written in dollars held rather than shares traded, is given to a different solver (SCIP). It may
 use fractions of a share and trades of any size, so no real plan can do better than its answer. A plan is only as good
-as it says when its own score is within the distance it claims from that answer.
+as it says when its own score is within the distance it claims from that answer. How much room that comparison leaves is
+worked out in `room`.
 
 The second part needs `pip install ortools`. Without it, only the replay runs. It takes a few seconds a plan, so for a long
-list of plans `bounds` says how many of them, spread evenly, it should look at.
+list of plans `bounds` says how many of them, spread evenly, it should look at. WORKERS=2 keeps it to two processes.
 """
 
 import json
 import math
+import os
 import statistics
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from datetime import date
+from datetime import date, timedelta
+from fractions import Fraction
 
 from independent import cents, over_a_year, solve_return
 
@@ -28,137 +32,275 @@ try:
 except ImportError:
     pywraplp = None
 
+SHARE = 1000
 SMALLEST_SALE, SMALLEST_PURCHASE = 2_500_00, 1_000_00
-SAME = {"VOO": "SPY", "IVV": "SPY", "SPYM": "SPY", "IJR": "SPSM", "AGG": "SPAB", "GOOG": "GOOGL"}
+# Funds that copy the same index and share classes of one company count as the same thing for the 30-day rule. Written down
+# from the funds' own descriptions, for everything that can turn up in a check.
+SAME = {ticker: line.split()[0] for line in (
+    "SPY VOO IVV SPYM SPLG VFIAX FXAIX SWPPX", "VTI VTSAX", "SPSM IJR", "SPAB AGG SCHZ FXNAX", "BND VBTLX", "VEA VTMGX",
+    "VXUS VTIAX", "VWO VEMAX", "QQQ QQQM", "GOOGL GOOG", "MDY IJH", "SPTL VGLT") for ticker in line.split()}
+# Which fund each index fund stands in for. Only its price history is used, for funds that have none here.
+LIKE = {ticker: line.split()[0] for line in (
+    "SPY VOO IVV SPYM SPLG VFIAX FXAIX SWPPX VTI VTSAX FSKAX SWTSX FZROX ITOT SCHB SCHX VV IWB",
+    "SPDW VEA VTMGX VXUS VTIAX IEFA EFA IXUS SCHF FSPSX FTIHX", "SPEM VWO VEMAX IEMG EEM SCHE",
+    "IUSB SPAB AGG BND VBTLX SCHZ FXNAX") for ticker in line.split()}
+# Days on which the New York Stock Exchange was or will be closed, from its published calendars.
+CLOSED = {date.fromisoformat(d) for d in """
+    2023-01-02 2023-01-16 2023-02-20 2023-04-07 2023-05-29 2023-06-19 2023-07-04 2023-09-04 2023-11-23 2023-12-25
+    2024-01-01 2024-01-15 2024-02-19 2024-03-29 2024-05-27 2024-06-19 2024-07-04 2024-09-02 2024-11-28 2024-12-25
+    2025-01-01 2025-01-09 2025-01-20 2025-02-17 2025-04-18 2025-05-26 2025-06-19 2025-07-04 2025-09-01 2025-11-27 2025-12-25
+    2026-01-01 2026-01-19 2026-02-16 2026-04-03 2026-05-25 2026-06-19 2026-07-03 2026-09-07 2026-11-26 2026-12-25
+    2027-01-01 2027-01-18 2027-02-15 2027-03-26 2027-05-31 2027-06-18 2027-07-05 2027-09-06 2027-11-25 2027-12-24
+    2028-01-17 2028-02-21 2028-04-14 2028-05-29 2028-06-19 2028-07-04 2028-09-04 2028-11-23 2028-12-25
+    2029-01-01 2029-01-15 2029-02-19 2030-01-01 2030-01-21 2030-02-18 2031-01-01 2031-01-20 2031-02-17
+    2032-01-01 2032-01-19 2032-02-16""".split()}
 # What counts against a plan, next to a dollar in the wrong place for a year.
 TAX, BONDS_TAXED, BONDS_MISSING, TRADING = 0.05, 0.011, 0.2, 0.0002
 BONDS = "IUSB"
 # From here on everything counts as being in the right place, and corrections may not cost any tax.
 DONE = 0.999
+ALLOWED = 3_000_00  # the loss that may be set against other income in a year
 
 
 def group(ticker):
     return SAME.get(ticker, ticker)
 
 
-class Family:
+def next_open(day):
+    while day.weekday() > 4 or day in CLOSED:
+        day += timedelta(days=1)
+    return day
+
+
+def blocks(bought, sold):
+    """Section 1091: a loss does not count when the same thing is bought up to 30 days before or after the sale."""
+    return abs((bought - sold).days) <= 30
+
+
+class Case:
     """One case, and the few things every step needs to know about it."""
 
-    def __init__(self, case, prices):
-        self.case, self.prices = case, prices
-        self.price = {t: s["close"][-1] for t, s in prices.items()}  # cents a share
-        self.lots = {lot["id"]: {**lot, "shares": lot["shares"] // 1000, "bought": date.fromisoformat(lot["bought"])} for lot in case["lots"]}
-        self.retirement = {h["ticker"]: h["shares"] // 1000 for h in case["retirement"]}
+    def __init__(self, case, market):
+        self.case, self.market = case, market
+        self.lots = {lot["id"]: {**lot, "bought": date.fromisoformat(lot["bought"])} for lot in case["lots"]}
+        if len(self.lots) != len(case["lots"]):
+            raise ValueError("two purchases have the same name")
+        self.retirement = {}
+        for h in case["retirement"]:
+            self.retirement[h["ticker"]] = self.retirement.get(h["ticker"], 0) + h["shares"]
         self.recent = [(group(p["ticker"]), date.fromisoformat(p["day"])) for p in case["recent"]]
         self.job = lambda ticker: case["alike"].get(ticker, ticker)
-        value = sum(self.price[lot["ticker"]] * lot["shares"] for lot in self.lots.values())
-        value += sum(self.price[t] * n for t, n in self.retirement.items())
-        self.invested = value + case["cash"] - case["reserve"]
+        self.outside, self.inside = case["cash"], case.get("retirementCash", 0)
+        self.worth = {i: self.value(lot["ticker"], lot["shares"]) for i, lot in self.lots.items()}
+        self.invested = sum(self.worth.values()) + self.outside + self.inside - case["reserve"]
+        self.invested += sum(self.value(h["ticker"], h["shares"]) for h in case["retirement"])
         self.target = {t: cents(self.invested * part, 1000) for t, part in case["goal"].items()}
         self.start = date.fromisoformat(case["from"])
         self.days = [date.fromisoformat(y["on"]) for y in case["plan"]["years"]]
         # Money in the wrong place counts until the next trading day, and for a year after the last one.
         self.spans = [(b - a).days / 365 for a, b in zip(self.days, self.days[1:])] + [1]
 
+    def price(self, ticker):
+        """Cents for a thousandth of a share, exactly: as the file says, or else the last closing price."""
+        known = (self.case.get("prices") or {}).get(ticker)
+        return Fraction(known["worth"], known["shares"]) if known else Fraction(self.market[ticker]["close"][-1], SHARE)
+
+    def value(self, ticker, shares):
+        exact = self.price(ticker) * shares
+        return cents(exact.numerator, exact.denominator)
+
+    def is_losing(self, i):
+        return self.worth[i] < self.lots[i]["cost"]
+
     def base(self, year):
         """The tax return a year would have without the plan."""
-        first = year == self.start.year
         r = dict(self.case["year"])
         if year > self.case["lastWages"]:
             r["wages"] = self.case["pension"]
-        if not first:
-            r.update(short=0, long=0, carriedShort=0, carriedLong=0)
-        return r
+        if year == self.start.year:
+            return r
+        carried = {"carriedShort": 0, "carriedLong": 0}
+        if year == self.days[0].year:
+            # The year of the prices is over before anything can be traded. What it could not use of its losses is carried on.
+            before = solve_return(dict(self.case["year"]))
+            carried = {"carriedShort": before["carryShort"], "carriedLong": before["carryLong"]}
+        return {**r, "short": 0, "long": 0, **carried}
 
     def swing(self, ticker):
         """How much more a holding moves from quarter to quarter than the S&P 500 fund. At least 1."""
         def spread(t):
-            s = self.prices[t]
+            s = self.market[t]
             worth = [None if c is None else c / f for c, f in zip(s["close"], s["factor"])]
             return statistics.stdev(math.log(b / a) for a, b in zip(worth, worth[1:]) if a and b)
+        if ticker not in self.market:
+            if ticker in LIKE:
+                ticker = LIKE[ticker]
+            elif len(ticker) == 5 and ticker.isalpha() and ticker.endswith("X"):
+                return 1  # a mutual fund
+            else:
+                known = [spread(t) for t, s in self.market.items() if s["kind"] == "stock"]
+                return max(1, statistics.median_high(known) / spread("SPY"))
         return max(1, spread(ticker) / spread("SPY"))
 
+    def blocked_until(self, ticker):
+        """The first open day on which none of the purchases known today blocks a loss."""
+        on = next_open(self.start)
+        while any(g == group(ticker) and blocks(d, on) for g, d in self.recent):
+            on = next_open(on + timedelta(days=1))
+        return on
 
-def replay(f, problems):
-    """Walks through the plan, date by date. Returns what the bound is compared with: the plan's own score."""
-    case, plan, price = f.case, f.case["plan"], f.price
-    wrong = lambda what: problems.append(what)
-    left = {i: lot["shares"] for i, lot in f.lots.items()}
-    unpaid = {i: lot["cost"] for i, lot in f.lots.items()}  # cost of the shares still held
-    inside = dict(f.retirement)
+
+def check_dates(c, wrong):
+    """The first date waits for losses that count again this year. The others come early in January, a wash-sale window apart."""
+    first = next_open(c.start)
+    clear = [c.blocked_until(lot["ticker"]) for i, lot in c.lots.items() if c.is_losing(i)]
+    expected = [max([first] + [d for d in clear if d.year == first.year])]
+    for year in range(first.year + 1, c.case["finish"] + 1):
+        expected.append(next_open(max(date(year, 1, 2), expected[0] + timedelta(days=31))))
+    if c.days != expected:
+        wrong(f"the dates are {', '.join(map(str, c.days))}, not {', '.join(map(str, expected))}")
+    if [y["year"] for y in c.case["plan"]["years"]] != [d.year for d in c.days]:
+        wrong("a date lies outside its tax year")
+
+
+def whose(c, wrong):
+    """The day of every single purchase, under the row of the plan it belongs to: its own, or that of the small ones it is sold with."""
+    # Taxed alike: the same thing, both at a loss or neither, and over a year old on the same dates.
+    alike = lambda ticker, losing, bought: (ticker, losing, tuple(over_a_year(bought, d) for d in c.days))
+    days = {i: [] for i in c.lots}
+    parts = {i: [0, 0, 0] for i in c.lots}
+    single, together = {}, {}
+    for i, lot in c.lots.items():
+        if not lot.get("whole"):
+            single.setdefault((lot["ticker"], lot["bought"], lot["shares"], lot["cost"]), []).append(i)
+        elif together.setdefault(alike(lot["ticker"], c.is_losing(i), lot["bought"]), i) != i:
+            wrong(f"two rows of small purchases of {lot['ticker']} are alike")
+    for p in c.case["purchases"]:
+        bought = date.fromisoformat(p["bought"])
+        mine = single.get((p["ticker"], bought, p["shares"], p["cost"]))
+        i = mine.pop() if mine else together.get(alike(p["ticker"], c.price(p["ticker"]) * p["shares"] < p["cost"], bought))
+        if i is None:
+            wrong(f"a purchase of {p['ticker']} on {bought} is missing from the plan")
+            continue
+        days[i].append(bought)
+        parts[i] = [a + b for a, b in zip(parts[i], (1, p["shares"], p["cost"]))]
+    for i, lot in c.lots.items():
+        if parts[i] != [lot.get("parts", 1), lot["shares"], lot["cost"]]:
+            wrong(f"{i} is not the sum of its purchases")
+    return days
+
+
+def replay(c, problems):
+    """Walks through the plan, date by date. Returns what the bound is compared with, the plan's own score, and what is left."""
+    case, plan = c.case, c.case["plan"]
+    wrong = problems.append
+    check_dates(c, wrong)
+    dates = whose(c, wrong)
+    left = {i: lot["shares"] for i, lot in c.lots.items()}
+    unpaid = {i: lot["cost"] for i, lot in c.lots.items()}  # cost of the shares still held
+    inside = dict(c.retirement)
     outside_funds = dict.fromkeys(case["goal"], 0)
     inside_funds = dict.fromkeys(case["goal"], 0)
-    cash, inside_cash = case["cash"], 0
+    cash, inside_cash = c.outside, c.inside
     carried = (0, 0)
     score = total = placed = 0
     swings = {}
+    # Every purchase that somebody knows of or that the plan makes, in any account, for the 30-day rule.
+    purchases = c.recent + [(group(b["ticker"]), on) for y, on in zip(plan["years"], c.days) for b in y["bought"] + y["retirement"]["bought"]]
 
-    # Every purchase in any account, for the 30-day rule.
-    purchases = f.recent + [(group(lot["ticker"]), lot["bought"]) for lot in f.lots.values()]
-    for y, on in zip(plan["years"], f.days):
-        purchases += [(group(b["ticker"]), on) for b in y["bought"] + y["retirement"]["bought"]]
+    def check_size(name, what, ticker, shares, before):
+        """A sale is worth the trouble, or it is all there was to begin with. Parts of a share go with the last whole one."""
+        after = before - shares
+        if not 0 < shares <= before:
+            wrong(f"{name}: {shares} thousandths of {what} sold, out of {before}")
+        if after and (shares % SHARE or after < SHARE):
+            wrong(f"{name}: part of a share of {what} sold or left alone")
+        # Brokers and the solver both want round numbers for very large holdings.
+        if after and before > 100_000 * SHARE and shares % (10 * SHARE):
+            wrong(f"{name}: an odd number of {what} sold out of a very large holding")
+        return after
 
-    if [y["year"] for y in plan["years"]] != list(range(f.start.year, case["finish"] + 1)):
-        wrong("the years do not run from this one to the last one wanted")
-    for y, on, span in zip(plan["years"], f.days, f.spans):
+    for y, on, span in zip(plan["years"], c.days, c.spans):
         name = str(on)
-        if on.year != y["year"] or on < f.start or on.weekday() > 4:
-            wrong(f"{name} is not a day in {y['year']} on which they could trade")
         short = long = traded = 0
+        lost = []
         for s in y["sold"]:
-            lot, shares = f.lots[s["lot"]], s["shares"] // 1000
-            if s["shares"] != shares * 1000 or not 0 < shares <= left[s["lot"]]:
-                wrong(f"{name}: impossible number of shares of {s['lot']}")
-            value = price[lot["ticker"]] * shares
+            i, shares = s["lot"], s["shares"]
+            lot, ticker = c.lots[i], c.lots[i]["ticker"]
+            after = check_size(name, i, ticker, shares, left[i])
+            if lot.get("whole") and after:
+                wrong(f"{name}: small purchases {i} are split")
+            value = c.value(ticker, shares)
             # Part of a purchase takes its part of the cost, to the cent, and the last part takes what is left.
-            cost = unpaid[s["lot"]] if shares == left[s["lot"]] else cents(lot["cost"] * shares, lot["shares"])
-            left[s["lot"]] -= shares
-            unpaid[s["lot"]] -= cost
+            cost = cents(lot["cost"] * shares, lot["shares"]) if after else unpaid[i]
+            first_sale = left[i] == lot["shares"]
+            left[i] = after
+            unpaid[i] -= cost
             gain = value - cost
-            if (value, gain) != (s["value"], s["gain"]):
-                wrong(f"{name}: {s['lot']} brings {value} and gains {gain}, not {s['value']} and {s['gain']}")
-            for size, what in ((value, "sale"), (price[lot["ticker"]] * left[s["lot"]], "remainder")):
-                if 0 < size < SMALLEST_SALE and shares + left[s["lot"]] != lot["shares"] or 0 < size < SMALLEST_SALE and left[s["lot"]]:
-                    wrong(f"{name}: a {what} of {s['lot']} for only {size}")
+            if (value, gain) != (s["value"], s["gain"]) or s["ticker"] != ticker:
+                wrong(f"{name}: {i} brings {value} and gains {gain}, not {s['value']} and {s['gain']}")
+            if value < SMALLEST_SALE and (after or not first_sale):
+                wrong(f"{name}: a sale of {i} for only {value}")
+            if 0 < c.value(ticker, after) < SMALLEST_SALE:
+                wrong(f"{name}: only {c.value(ticker, after)} of {i} left")
+            # Rounding a part to the cent can turn no profit at all into a cent of it either way.
+            losing = c.is_losing(i)
+            if gain < -1 and not losing or gain > 1 and losing:
+                wrong(f"{name}: {i} gains {gain}, which it cannot")
             if over_a_year(lot["bought"], on):
                 long += gain
             else:
                 short += gain
-                if gain > 0:
-                    wrong(f"{name}: a short-term gain on {s['lot']}")
-            if gain < 0:
-                near = [d for g, d in purchases if g == group(lot["ticker"]) and abs((d - on).days) <= 30]
-                if near:
-                    wrong(f"{name}: the loss on {s['lot']} is blocked by a purchase on {near[0]}")
+                if gain > 0 and not losing:
+                    wrong(f"{name}: a short-term gain on {i}")
+            if losing:
+                lost.append(i)
             cash += value
             traded += value
-        for b in y["bought"]:
-            cash -= price[b["ticker"]] * (b["shares"] // 1000)
-            outside_funds[b["ticker"]] += b["shares"] // 1000
+        for i in lost:
+            near = [d for g, d in purchases if g == group(c.lots[i]["ticker"]) and blocks(d, on)]
+            # Other shares of it bought lately block the loss too, unless they are gone by that evening. Then the blocked loss, which goes
+            # into their cost, counts right away after all.
+            near += [d for j, all_dates in dates.items() if j != i and left[j] and group(c.lots[j]["ticker"]) == group(c.lots[i]["ticker"]) for d in all_dates if blocks(d, on)]
+            if near:
+                wrong(f"{name}: the loss on {i} is blocked by a purchase on {near[0]}")
         for s in y["retirement"]["sold"]:
-            inside_cash += price[s["ticker"]] * (s["shares"] // 1000)
-            inside[s["ticker"]] -= s["shares"] // 1000
-            if inside[s["ticker"]] < 0:
-                wrong(f"{name}: more {s['ticker']} sold in a retirement account than there was")
-        for b in y["retirement"]["bought"]:
-            inside_cash -= price[b["ticker"]] * (b["shares"] // 1000)
-            inside_funds[b["ticker"]] += b["shares"] // 1000
+            t = s["ticker"]
+            inside_cash += s["value"]
+            if 0 < s["value"] < SMALLEST_SALE and inside[t] != c.retirement[t]:
+                wrong(f"{name}: a sale of {t} for only {s['value']} in a retirement account")
+            inside[t] = check_size(name, f"{t} in a retirement account", t, s["shares"], inside[t])
+            if 0 < c.value(t, inside[t]) < SMALLEST_SALE:
+                wrong(f"{name}: only {c.value(t, inside[t])} of {t} left in a retirement account")
+        for bought, funds in ((y["bought"], outside_funds), (y["retirement"]["bought"], inside_funds)):
+            for b in bought:
+                if b["ticker"] not in case["goal"]:
+                    wrong(f"{name}: {b['ticker']} is bought, but is not in the goal")
+                    continue
+                funds[b["ticker"]] += b["shares"]
+                if b["shares"] <= 0 or b["shares"] % SHARE:
+                    wrong(f"{name}: {b['shares']} thousandths of {b['ticker']} bought")
+                # A goal that is worth less than that may be bought at once.
+                if b["value"] < min(SMALLEST_PURCHASE, c.target[b["ticker"]]):
+                    wrong(f"{name}: only {b['value']} of {b['ticker']} bought")
+        cash -= sum(b["value"] for b in y["bought"])
+        inside_cash -= sum(b["value"] for b in y["retirement"]["bought"])
         for t in y["bought"] + y["retirement"]["sold"] + y["retirement"]["bought"]:
-            if t["shares"] % 1000 or t["shares"] <= 0 or t["value"] != price[t["ticker"]] * t["shares"] // 1000:
+            if t["value"] != c.value(t["ticker"], t["shares"]):
                 wrong(f"{name}: a trade in {t['ticker']} does not add up")
             traded += t["value"]
-        if any(b["value"] < SMALLEST_PURCHASE for b in y["bought"] + y["retirement"]["bought"]):
-            wrong(f"{name}: a purchase that is too small")
         here, there = [{b["ticker"] for b in part["bought"]} for part in (y, y["retirement"])]
-        again = ({f.lots[s["lot"]]["ticker"] for s in y["sold"]} & (here | there)) | ({s["ticker"] for s in y["retirement"]["sold"]} & there)
+        again = ({c.lots[s["lot"]]["ticker"] for s in y["sold"]} & (here | there)) | ({s["ticker"] for s in y["retirement"]["sold"]} & there)
         if again:
             wrong(f"{name}: {', '.join(sorted(again))} sold and bought back on the same day")
-        if any(f.job(s["ticker"]) in there for s in y["retirement"]["sold"]):
+        if any(c.job(s["ticker"]) in there for s in y["retirement"]["sold"]):
             wrong(f"{name}: a fund swapped for another with the same job in a retirement account, for nothing")
-        if cash < case["reserve"] or inside_cash < 0:
-            wrong(f"{name}: money spent that was not there ({cash}, {inside_cash})")
+        if cash < case["reserve"]:
+            wrong(f"{name}: {cash} left in cash, and {case['reserve']} should stay")
+        if inside_cash < 0:
+            wrong(f"{name}: {-inside_cash} more spent in retirement accounts than was there")
 
-        base = f.base(y["year"])
+        base = c.base(on.year)
         filed = {**base, "short": base["short"] + short, "long": base["long"] + long,
                  "carriedShort": base["carriedShort"] + carried[0], "carriedLong": base["carriedLong"] + carried[1]}
         result = solve_return(filed)
@@ -168,31 +310,32 @@ def replay(f, problems):
         limit = 0 if placed > DONE else case["limit"]
         if added > limit:
             wrong(f"{name}: {added} of tax is over the limit of {limit}")
-        if added != y["added"] or result != {k: v for k, v in y["tax"].items()}:
+        if added != y["added"] or result != y["tax"]:
             wrong(f"{name}: the tax added is {added}, not {y['added']}")
 
-        held = {"CASH": cash + inside_cash}
+        count = {}
         for i, n in left.items():
-            held[f.lots[i]["ticker"]] = held.get(f.lots[i]["ticker"], 0) + n * price[f.lots[i]["ticker"]]
+            count[c.lots[i]["ticker"]] = count.get(c.lots[i]["ticker"], 0) + n
         for funds in (inside, outside_funds, inside_funds):
             for t, n in funds.items():
-                held[t] = held.get(t, 0) + n * price[t]
-        held = {t: v for t, v in held.items() if v or t == "CASH"}
+                count[t] = count.get(t, 0) + n
+        held = {"CASH": cash + inside_cash} | {t: c.value(t, n) for t, n in count.items() if n}
         if held != y["holdings"]:
             wrong(f"{name}: holdings differ")
         doing = {}
         for t, v in held.items():
-            doing[f.job(t)] = doing.get(f.job(t), 0) + v
-        over = {t: max(0, v - f.target.get(t, 0)) for t, v in doing.items() if t != "CASH"}
-        placed = 1 - (sum(over.values()) + held["CASH"] - case["reserve"]) / f.invested
-        if abs(placed - y["placed"]) > 1e-9:
-            wrong(f"{name}: {placed:.6f} in place, not {y['placed']:.6f}")
+            doing[c.job(t)] = doing.get(c.job(t), 0) + v
+        over = {t: max(0, v - c.target.get(t, 0)) for t, v in doing.items() if t != "CASH"}
+        placed = 1 - (sum(over.values()) + max(0, held["CASH"] - case["reserve"])) / c.invested if c.invested > 0 else 1
+        if y["placed"] is None or abs(placed - y["placed"]) > 1e-9:
+            wrong(f"{name}: {placed:.6f} in place, not {y['placed']}")
 
         for t in over:
-            swings.setdefault(t, f.swing(t))
-        bonds = sum(price[f.lots[i]["ticker"]] * n for i, n in left.items() if f.job(f.lots[i]["ticker"]) == BONDS) + price[BONDS] * outside_funds[BONDS]
+            swings.setdefault(t, c.swing(t))
+        bonds = sum(c.value(c.lots[i]["ticker"], n) for i, n in left.items() if c.job(c.lots[i]["ticker"]) == BONDS)
+        bonds += c.value(BONDS, outside_funds[BONDS]) if BONDS in outside_funds else 0
+        missing = max(0, c.target.get(BONDS, 0) - doing.get(BONDS, 0))
         gained = max(0, result["netShort"] + result["netLong"])
-        missing = max(0, f.target[BONDS] - doing.get(BONDS, 0))
         score += span * (held["CASH"] + sum(v * swings[t] for t, v in over.items()) + BONDS_TAXED * bonds + BONDS_MISSING * missing)
         score += TAX * tax_on(base, gained) + TRADING * traded
     if total != plan["total"]:
@@ -206,83 +349,99 @@ def tax_on(base, gain):
     return solve_return({**alone, "long": gain})["total"] - solve_return(alone)["total"]
 
 
-def bound(f):
+def bound(c):
     """The best score any plan could have, in dollars, from SCIP's own proof."""
-    case, n = f.case, len(f.days)
+    case, n = c.case, len(c.days)
     s = pywraplp.Solver.CreateSolver("SCIP")
     s.SetSolverSpecificParametersAsString("limits/gap = 1e-7\n")
     s.set_time_limit(20_000)
-    dollars = {t: p / 100 for t, p in f.price.items()}
     amount = lambda most=s.infinity(): s.NumVar(0, most, "")
     falling = lambda first: [amount(first) for _ in range(n)]
     costs = []
 
     # Dollars still held of each purchase, and dollars bought so far of each fund, after each date.
+    # Something worth nothing gets a value too small to matter, so that its loss can still be taken.
+    worth_of = {i: float(c.price(lot["ticker"]) * lot["shares"]) / 100 or 0.01 for i, lot in c.lots.items()}
+    profit_in = {i: 1 - lot["cost"] / 100 / worth_of[i] for i, lot in c.lots.items()}
     kept = {}
-    for i, lot in f.lots.items():
-        worth = dollars[lot["ticker"]] * lot["shares"]
-        kept[i] = falling(worth)
-        for k in range(n):
-            before = kept[i][k - 1] if k else worth
+    for i, lot in c.lots.items():
+        kept[i] = falling(worth_of[i])
+        for k, on in enumerate(c.days):
+            before = kept[i][k - 1] if k else worth_of[i]
             s.Add(kept[i][k] <= before)
-            if worth * 100 > lot["cost"] and not over_a_year(lot["bought"], f.days[k]):
+            blocked = any(g == group(lot["ticker"]) and blocks(d, on) for g, d in c.recent)
+            if blocked if c.is_losing(i) else not over_a_year(lot["bought"], on):
                 s.Add(kept[i][k] == before)
-    inside = {t: falling(dollars[t] * shares) for t, shares in f.retirement.items()}
-    for t, shares in f.retirement.items():
+    held_inside = {t: float(c.price(t) * shares) / 100 for t, shares in c.retirement.items()}
+    inside = {t: falling(worth) for t, worth in held_inside.items()}
+    for t in inside:
         for k in range(1, n):
             s.Add(inside[t][k] <= inside[t][k - 1])
-    outside_bought = {t: [amount() for _ in range(n)] for t in case["goal"]}
-    inside_bought = {t: [amount() for _ in range(n)] for t in case["goal"]}
+    # Dollars cannot buy something without a price.
+    buying = lambda: {t: [amount() if c.price(t) else amount(0) for _ in range(n)] for t in case["goal"]}
+    outside_bought, inside_bought = buying(), buying()
     for bought in (*outside_bought.values(), *inside_bought.values()):
         for k in range(1, n):
             s.Add(bought[k] >= bought[k - 1])
 
-    worth_of = {i: dollars[lot["ticker"]] * lot["shares"] for i, lot in f.lots.items()}
-    all_outside, all_inside = sum(worth_of.values()), sum(dollars[t] * x for t, x in f.retirement.items())
-    biggest = f.invested / 100 * 2
+    all_outside, all_inside = sum(worth_of.values()), sum(held_inside.values())
+    # No year can bring more profit than there is, and no year can hand on more losses.
+    profits = sum(max(0, worth_of[i] * 100 - lot["cost"]) for i, lot in c.lots.items())
+    losses = sum(max(0, lot["cost"] - worth_of[i] * 100) for i, lot in c.lots.items())
 
     carry = 0
-    for k, on in enumerate(f.days):
-        cash = case["cash"] / 100 + all_outside - sum(v[k] for v in kept.values()) - sum(v[k] for v in outside_bought.values())
-        inside_cash = all_inside - sum(v[k] for v in inside.values()) - sum(v[k] for v in inside_bought.values())
+    for k, on in enumerate(c.days):
+        cash = c.outside / 100 + all_outside - sum(v[k] for v in kept.values()) - sum(v[k] for v in outside_bought.values())
+        inside_cash = c.inside / 100 + all_inside - sum(v[k] for v in inside.values()) - sum(v[k] for v in inside_bought.values())
         s.Add(cash >= case["reserve"] / 100)
         s.Add(inside_cash >= 0)
-        costs.append(f.spans[k] * (cash + inside_cash))
+        costs.append(c.spans[k] * (cash + inside_cash))
 
-        # Gains net against losses, then $3,000 of what is left over, and the rest waits for next year.
-        base = f.base(on.year)
-        net = (base["short"] + base["long"] - base["carriedShort"] - base["carriedLong"]) / 100 - carry
-        for i, lot in f.lots.items():
-            share = 1 - lot["cost"] / 100 / worth_of[i]
-            net += share * ((kept[i][k - 1] if k else worth_of[i]) - kept[i][k])
-        lines, most = tax_lines(base, case["limit"])
-        gain, used, carry = amount(most), amount(3_000), amount()
+        # Gains net against losses, then up to $3,000 of what is left over, and the rest waits for next year. Without
+        # income to set them against, less than $3,000 is used up (section 1212(b)(2)).
+        base = c.base(on.year)
+        already = base["short"] + base["long"] - base["carriedShort"] - base["carriedLong"]
+        net = already / 100 - carry
+        for i, lot in c.lots.items():
+            net += profit_in[i] * ((kept[i][k - 1] if k else worth_of[i]) - kept[i][k])
+        fresh = sum(max(0, lot["cost"] - worth_of[i] * 100) for i, lot in c.lots.items() if not over_a_year(lot["bought"], on))
+        most = most_net(base, case["limit"], math.ceil(fresh), math.ceil(max(0, already) + profits))
+        lines = tax_lines(base, max(0, most))
+        alone = solve_return({**base, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0})
+        deduction = solve_return({**base, "wages": 10**9, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0})
+        room = alone["income"] - (deduction["income"] - deduction["taxable"])
+        usable = min(ALLOWED, max(0, room)) / 100
+        losses += max(0, -already)
+        # A loss from before the plan lowers the year's tax. Selling at a profit may not undo more of that than the limit allows.
+        gain, used, carry = amount(max(0, most) / 100), s.NumVar(min(usable, max(0, -most) / 100), usable, ""), amount()
         s.Add(gain - used - carry == net)
         up, waiting = s.BoolVar(""), s.BoolVar("")
-        s.Add(gain <= most * up)
-        s.Add(used <= 3_000 * (1 - up))
-        s.Add(carry <= 10 * biggest * waiting)
-        s.Add(used >= 3_000 * waiting)
+        s.Add(gain <= max(0, most) / 100 * up)
+        s.Add(used <= usable * (1 - up))
+        s.Add(carry <= (losses / 100 + 1) * waiting)
+        s.Add(used >= usable * waiting)
+        s.Add(up + waiting <= 1)
         tax = amount()
         for slope, start in lines:
             s.Add(tax >= slope * gain + start)
         costs.append(TAX * tax)
 
-        for t in {f.job(t) for t in {lot["ticker"] for lot in f.lots.values()} | set(f.retirement)} | set(case["goal"]):
-            held = sum(v[k] for i, v in kept.items() if f.job(f.lots[i]["ticker"]) == t)
+        for t in {c.job(t) for t in {lot["ticker"] for lot in c.lots.values()} | set(c.retirement)} | set(case["goal"]):
+            held = sum(v[k] for i, v in kept.items() if c.job(c.lots[i]["ticker"]) == t)
             if t in case["goal"]:
                 held += outside_bought[t][k]
-                if t == BONDS:
-                    costs.append(f.spans[k] * BONDS_TAXED * held)
-                held += inside_bought[t][k]
-            held += sum(v[k] for i, v in inside.items() if f.job(i) == t)
-            over = amount()
-            s.Add(over >= held - f.target.get(t, 0) / 100)
-            costs.append(f.spans[k] * f.swing(t) * over)
             if t == BONDS:
+                costs.append(c.spans[k] * BONDS_TAXED * held)
+            if t in case["goal"]:
+                held += inside_bought[t][k]
+            held += sum(v[k] for i, v in inside.items() if c.job(i) == t)
+            over = amount()
+            s.Add(over >= held - c.target.get(t, 0) / 100)
+            costs.append(c.spans[k] * c.swing(t) * over)
+            if t == BONDS and t in case["goal"]:
                 missing = amount()
-                s.Add(missing >= f.target[t] / 100 - held)
-                costs.append(f.spans[k] * BONDS_MISSING * missing)
+                s.Add(missing >= c.target[t] / 100 - held)
+                costs.append(c.spans[k] * BONDS_MISSING * missing)
     # Everything that is sold or bought costs a little.
     traded = all_outside + all_inside - sum(v[-1] for v in (*kept.values(), *inside.values()))
     traded += sum(v[-1] for v in (*outside_bought.values(), *inside_bought.values()))
@@ -293,19 +452,29 @@ def bound(f):
     return s.Objective().BestBound()
 
 
-def tax_lines(base, limit):
-    """The tax on a gain as straight lines, none of them ever above it, and the largest gain the limit allows."""
-    bill = lambda r: solve_return(r)["total"]
-    owed = bill(base) - bill({**base, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0})
-    low, high = 0, 2_000_000_00
-    if tax_on(base, high) > limit + owed:
-        while high - low > 1:
-            middle = (low + high) // 2
-            low, high = (middle, high) if tax_on(base, middle) <= limit + owed else (low, middle)
-        high = low
+def most_net(base, limit, short_losses, highest):
+    """The most, in cents, that a year's profits can exceed its losses by within the limit. Below zero, how far the losses must be ahead.
+
+    A short-term profit from before the plan is taxed like wages (s.1222, s.1(h)). Short-term losses can cancel it, and nothing else
+    can, so what they cannot cancel stays short-term in every plan.
+    """
+    alone = {**base, "carriedShort": 0, "carriedLong": 0}
+    short = max(0, base["short"] - base["carriedShort"] - short_losses)
+    most_tax = limit + solve_return(base)["total"]
+    fits = lambda net: solve_return({**alone, "short": short, "long": net - short})["total"] <= most_tax
+    low, high = -ALLOWED - 1, highest + 1
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if fits(middle) else (low, middle)
+    return low
+
+
+def tax_lines(base, high):
+    """The tax on a long-term gain of up to `high` cents as straight lines, none of them ever above it."""
     # The corners of the curve seen from below. Where rates fall again further up, this cuts across the hump, so it is
-    # never above the real tax. The points on either side of a corner are close enough that what is lost is cents.
-    grid = sorted({min(high, g) for g in range(0, high + 500_00, 500_00)})
+    # never above the real tax. The points on either side of a corner are close enough that what is lost is cents. Every
+    # rate has its last corner below $2,000,000 of income.
+    grid = sorted({min(high, g) for g in range(0, min(high, 2_000_000_00) + 500_00, 500_00)} | {high})
     corners = []
     for g in grid:
         new = (g, tax_on(base, g))
@@ -313,25 +482,33 @@ def tax_lines(base, limit):
             corners.pop()
         corners.append(new)
     pairs = list(zip(corners, corners[1:])) or [((0, 0), (1, 0))]
-    return [(slope(a, b), (a[1] - slope(a, b) * a[0]) / 100) for a, b in pairs], high / 100
+    return [(slope(a, b), (a[1] - slope(a, b) * a[0]) / 100) for a, b in pairs]
 
 
 def slope(a, b):
     return (b[1] - a[1]) / (b[0] - a[0])
 
 
+def room(c, best):
+    """How far the comparison with the bound can be off without anything being wrong, in dollars."""
+    return 2 + 1e-5 * abs(best)
+
+
 def examine(job):
     """Everything wrong with one plan and, if a bound is wanted, how far it is from the best one and how far it says it is."""
-    case, prices, bounded = job
-    family, problems = Family(case, prices), []
-    score = replay(family, problems)
-    if not bounded:
-        return problems, None
-    best, claimed = bound(family), case["plan"]["within"] / 100
-    # Two dollars of room for the solvers' own rounding.
-    if score - best > claimed + 2 + 1e-5 * best:
+    case, market, bounded = job
+    problems = []
+    try:
+        c = Case(case, market)
+        score = replay(c, problems)
+        if not bounded:
+            return problems, None
+        best, claimed = bound(c), case["plan"]["within"] / 100
+    except Exception as error:  # one bad case should not hide the others
+        return problems + [f"{type(error).__name__}: {error}"], None
+    if score - best > claimed + room(c, best):
         problems.append(f"it claims to be within ${claimed:,.0f} of the best, but SCIP finds ${score - best:,.0f}")
-    if score < best - 2 - 1e-5 * best:
+    if score < best - room(c, best):
         problems.append(f"it scores ${best - score:,.0f} better than SCIP says is possible")
     return problems, (score - best, claimed)
 
@@ -342,10 +519,11 @@ def main(arguments):
     with open(arguments[0], encoding="utf-8") as file:
         data = json.load(file)
     cases = data["cases"]
-    every = max(1, len(cases) // int(arguments[1])) if len(arguments) == 2 else 1
-    jobs = [(case, data["prices"], bool(pywraplp) and number % every == 0) for number, case in enumerate(cases)]
+    every = max(1, len(cases) // max(1, int(arguments[1]))) if len(arguments) == 2 else 1
+    wanted = arguments[1:] != ["0"]
+    jobs = [(case, data["prices"], bool(pywraplp) and wanted and number % every == 0) for number, case in enumerate(cases)]
     failed, distances = 0, []
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(int(os.environ.get("WORKERS", 0)) or None) as pool:
         for number, (problems, distance) in enumerate(pool.map(examine, jobs, chunksize=1 if every == 1 else 8)):
             if distance:
                 distances.append(distance)
@@ -353,13 +531,13 @@ def main(arguments):
                 failed += 1
                 case = cases[number]
                 about = {k: case[k] for k in ("finish", "lastWages", "limit")} | {k: case["year"][k] for k in ("status", "wages", "long")}
-                print(f"Case {number} {about}", *problems[:6], sep="\n  ")
+                print(f"Case {number}, {case['about']} {about}", *problems[:6], sep="\n  ")
     print(f"Plans: {len(cases)} replayed, {failed} with a problem")
     if distances:
         gaps = [real for real, _ in distances]
-        print(f"Distance of {len(gaps)} from the best possible, by SCIP: ${max(0, gaps[0]):,.0f} for the opening plan, ${statistics.median(gaps):,.0f} for the middle one, ${max(gaps):,.0f} at most")
+        print(f"Distance of {len(gaps)} from the best possible, by SCIP: ${max(0, gaps[0]):,.0f} for the first plan, ${statistics.median(gaps):,.0f} for the middle one, ${max(gaps):,.0f} at most")
         print(f"The two solvers' bounds are at most ${max(abs(claimed - real) for real, claimed in distances):,.2f} apart")
-    else:
+    elif not pywraplp:
         print("ortools is not installed, so the bound was not checked")
     return 1 if failed else 0
 
