@@ -1,5 +1,4 @@
 /** Reads files inside the browser and hands back only what may stay. The text itself is gone when this returns. */
-import { uniqBy } from "es-toolkit";
 import { parseCsv } from "./csv.ts";
 import { readStatement, Unreadable, type Statement } from "./statement-file.ts";
 
@@ -17,7 +16,6 @@ async function rowsOf(file: File): Promise<string[][]> {
 
 export async function readFiles(files: readonly File[]): Promise<Statement> {
   const read = await Promise.all(files.map(async (file) => ({ name: file.name, rows: await rowsOf(file) })));
-  // A second copy of the same file adds nothing.
-  return readStatement(uniqBy(read, (file) => JSON.stringify(file.rows)));
+  return readStatement(read);
 }
 export const readText = (text: string): Statement => readStatement([{ rows: parseCsv(text) }]);

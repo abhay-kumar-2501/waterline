@@ -7,6 +7,7 @@ import { TOOL, type ToolPlace } from "../router.ts";
 import { Mark } from "../ui/Header.tsx";
 import { frame, useArrival } from "../ui/Page.tsx";
 import { total } from "./client.ts";
+import { priceDays, warnings } from "./reading.ts";
 import { useDesk } from "./store.ts";
 
 const FILES: Record<ToolPlace, () => Promise<{ default: React.ComponentType }>> = {
@@ -67,7 +68,7 @@ export default function Tool({ place }: { place: ToolPlace }) {
           <div className={`${frame} flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-2 text-small sm:gap-x-5`}>
             <span className="font-semibold">{client.name}</span>
             <span className="hidden tabular-nums text-slate sm:inline">
-              {dollars(total(client))} in all accounts, at prices from {shortDate(client.asOf)}
+              {dollars(total(client))} in all accounts, at prices from {priceDays(client, shortDate)}
             </span>
             <span className="ml-auto flex gap-x-4 sm:gap-x-5">
               {reset && (
@@ -93,15 +94,25 @@ export default function Tool({ place }: { place: ToolPlace }) {
   );
 }
 
-/** One page of the tool: its name, its answer in a line, and then the work. */
-export function Bench({ place, answer, children }: { place: ToolPlace; answer: ReactNode; children: ReactNode }) {
+/** One page of the tool: its name, its answer in a line, what makes the answer uncertain unless the page says it in its `notes`, and then the work. */
+export function Bench({ place, answer, notes = "", children }: { place: ToolPlace; answer: ReactNode; notes?: string; children: ReactNode }) {
   const { name } = TOOL.find((t) => t.id === place)!;
   const heading = useArrival<HTMLHeadingElement>(`${name} | Waterline tool`);
+  const { client } = useDesk();
   return (
     <article className={`${frame} pb-24 pt-8 sm:pt-10`}>
       <h1 ref={heading} tabIndex={-1} className="max-w-[900px] text-balance text-title-phone font-[620] flared outline-none sm:text-title">
         {answer}
       </h1>
+      {/* The page about the client shows them itself. */}
+      {place !== "tool" &&
+        warnings(client)
+          .filter((text) => !notes.includes(text))
+          .map((text) => (
+            <p key={text} className="mt-4 max-w-measure text-small">
+              {text}
+            </p>
+          ))}
       {children}
     </article>
   );

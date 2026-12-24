@@ -10,7 +10,7 @@ import { groupOf } from "../engine/same.ts";
 import { untaxedProfit } from "../engine/scan.ts";
 import { capital, dollars, dollarsAndCents, inText, inWords, list, longDate, monthDay, plural } from "../format.ts";
 import { isUndated, isUnsure, losing, now, saleDays, SHARE, type Client, type Work } from "./client.ts";
-import { unseen } from "./reading.ts";
+import { oldestPrices, unseen } from "./reading.ts";
 
 /** The tax year a sale counts for. */
 export const taxYearOf = (c: Client): number => yearOf(saleDays(c)[0]);
@@ -116,7 +116,8 @@ export function checks(c: Client, { year, on, ticked }: Pick<Work, "year" | "on"
   if (h.blocked > 0) {
     const tickers = tickersOf(h.sold.filter((s) => s.blocked).map((s) => s.lot));
     const gone = sum(h.sold.flatMap((s) => s.matches).filter((m) => m.purchase.ira), (m) => m.loss);
-    const later = h.blocked - gone;
+    const unknown = sum(h.sold.flatMap((s) => s.matches).filter((m) => c.file?.findings.unplaced.has(m.purchase.id)), (m) => m.loss);
+    const later = h.blocked - gone - unknown;
     const bought = blockers(c, new Set(ticked));
     const clear = Math.max(...tickers.map((t) => clearDay(t, on, bought)));
     out.push({
@@ -124,6 +125,7 @@ export function checks(c: Client, { year, on, ticked }: Pick<Work, "year" | "on"
       text: [
         `${capital(named(tickers))} ${tickers.length > 1 ? "were" : "was"} bought within ${WASH_DAYS} days of the sale.`,
         gone ? `${dollarsAndCents(gone)} of the loss would be gone for good, because a retirement account did the buying.` : "",
+        unknown ? `For ${dollarsAndCents(unknown)} of the loss, the files do not say what kind of account did the buying. If it was a retirement account, that part would be gone for good.` : "",
         later ? `${dollarsAndCents(later)} would be added to the cost of the new shares, so that part is only delayed.` : "",
         clear <= last ? `From ${monthDay(clear)} on, none of these purchases blocks anything.` : `No later date in ${yearOf(on)} avoids that.`,
       ].filter(Boolean).join(" "),
@@ -132,7 +134,7 @@ export function checks(c: Client, { year, on, ticked }: Pick<Work, "year" | "on"
   const unsure = tickersOf(sold).filter((t) => isUnsure(c, t, on));
   if (unsure.length)
     out.push({ about: "Not in the file", text: `For ${named(unsure)}, the file does not say when every share was bought. Check that none came within ${WASH_DAYS} days of the sale.` });
-  if (c.file && today - c.asOf > 7) out.push({ about: "Old prices", text: `The prices are from ${longDate(c.asOf)}. Read a newer file before placing these orders.` });
+  if (c.file && today - oldestPrices(c) > 7) out.push({ about: "Old prices", text: `The prices are from ${longDate(oldestPrices(c))}. Read a newer file before placing these orders.` });
   if (taxYearOf(c) !== yearOf(TODAY)) out.push({ about: "Another year", text: `The tax is worked out with the federal rules for ${yearOf(TODAY)}, not with those for ${taxYearOf(c)}.` });
   if (sold.length)
     out.push({

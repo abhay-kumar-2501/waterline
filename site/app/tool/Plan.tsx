@@ -19,6 +19,7 @@ import { Table } from "../ui/Table.tsx";
 import { Trades } from "../ui/Trades.tsx";
 import { holdingsOf, planInput, planYears, worthIn, type Client } from "./client.ts";
 import { Field, Fields, Filing, Money, MOST, roundNumbers } from "./Fields.tsx";
+import { priceDays } from "./reading.ts";
 import { useDesk } from "./store.ts";
 import { Take } from "./Take.tsx";
 import { Bench, Part, Work } from "./Tool.tsx";
@@ -256,7 +257,7 @@ function counts(input: PlanInput, plan: Solved, client: Client): { about: string
     { about: "The goal", text: `${list(funds)}.${stay.length ? ` ${list(stay)} may stay, because ${stay.length > 1 ? "they do" : "it does"} the same job as one of these.` : ""}` },
     { about: "How good it is", text: `A solver weighs every purchase, account and date together. ${plan.within <= investedIn(input) ? `Any other plan within the same limits could put at most ${dollars(plan.within)} in place a year sooner.` : "This time it could not rule out a much better plan within the same limits."}` },
     { about: "Losses", text: "Nothing is bought within 30 days of selling it at a loss. For that, automatic reinvesting has to be off in every account." },
-    { about: "Prices and rules", text: `Prices from ${longDate(client.asOf)} and the federal rules for 2026, throughout. Solve it again before each date.` },
+    { about: "Prices and rules", text: `Prices from ${priceDays(client)} and the federal rules for 2026, throughout. Solve it again before each date.` },
     ...(client.retirement.length + client.retirementCash ? [{ about: "Retirement accounts", text: "They are planned as one account. If there are several, split the trades between them." }] : []),
     ...(small ? [{ about: "Small purchases", text: `${capital(count(small))} purchases worth less than $2,500 each are grouped by holding, by profit or loss and by how long they were held. Each group is sold in one go or kept.` }] : []),
     ...(piece.length ? [{ about: "Parts of a share", text: `Less than one share of ${list(piece)} is sold in one go, so the limit has to cover all of its tax in one year.` }] : []),
