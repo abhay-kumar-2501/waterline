@@ -47,6 +47,9 @@ function html(): Plugin {
 
 const LICENSES = "licenses.txt";
 
+/** Some hosts do not know that .mjs files are scripts, and browsers refuse to run the PDF reader's worker from them. */
+const assetFileNames = ({ names }: { names: readonly string[] }) => `assets/[name]-[hash]${names.some((n) => n.endsWith(".mjs")) ? ".js" : "[extname]"}`;
+
 /** Vite lists the license of every library in the pages, but not of the solver, which runs in a worker of its own. */
 function solverLicense(): Plugin {
   return {
@@ -67,6 +70,6 @@ export default defineConfig({
   base: "./",
   appType: "custom",
   plugins: [styles(), html(), tailwind(), react(), solverLicense()],
-  build: { target: "es2022", cssCodeSplit: false, chunkSizeWarningLimit: 1200, license: { fileName: LICENSES } },
+  build: { target: "es2022", cssCodeSplit: false, chunkSizeWarningLimit: 1200, license: { fileName: LICENSES }, rollupOptions: { output: { assetFileNames } } },
   worker: { format: "es" },
 });
