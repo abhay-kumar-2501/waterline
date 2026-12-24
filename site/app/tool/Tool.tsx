@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, type ReactNode } from "react";
 import { dollars, shortDate } from "../format.ts";
 import { TOOL, type ToolPlace } from "../router.ts";
 import { Mark } from "../ui/Header.tsx";
@@ -19,9 +19,22 @@ export default function Tool({ place }: { place: ToolPlace }) {
   const { client, reset } = useDesk();
   const Current = PAGES[place];
   const { how } = TOOL.find((t) => t.id === place)!;
+  const header = useRef<HTMLElement>(null);
+  // Whatever the keyboard or a link brings into view stops below the part of the header that stays.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const read = () => (root.style.scrollPaddingTop = `${header.current!.offsetHeight + parseFloat(getComputedStyle(header.current!).top) + 16}px`);
+    const watch = new ResizeObserver(read);
+    watch.observe(header.current!);
+    return () => {
+      watch.disconnect();
+      root.style.scrollPaddingTop = "";
+    };
+  }, []);
   return (
     <>
-      <header className="sticky top-0 z-30">
+      {/* On a small screen the row with the name scrolls away, and the pages and the client stay. */}
+      <header ref={header} className="sticky -top-14 z-30 md:top-0">
         <div className="bg-abyss text-paper">
           <div className={`${frame} flex flex-wrap items-center gap-x-9 md:h-16 md:flex-nowrap`}>
             <a href="#tool" className="flex h-14 items-center gap-2.5 text-heading font-[680] flared md:h-auto">
@@ -40,20 +53,20 @@ export default function Tool({ place }: { place: ToolPlace }) {
           </div>
         </div>
         <div className="border-b border-line bg-mist">
-          <div className={`${frame} flex flex-wrap items-baseline gap-x-5 gap-y-0.5 py-2 text-small`}>
+          <div className={`${frame} flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-2 text-small sm:gap-x-5`}>
             <span className="font-semibold">{client.name}</span>
-            <span className="tabular-nums text-slate">
-              {dollars(total(client))} <span className="hidden sm:inline">in all accounts, at prices from {shortDate(client.asOf)}</span>
+            <span className="hidden tabular-nums text-slate sm:inline">
+              {dollars(total(client))} in all accounts, at prices from {shortDate(client.asOf)}
             </span>
-            <span className="ml-auto flex gap-x-5">
+            <span className="ml-auto flex gap-x-4 sm:gap-x-5">
               {reset && (
                 <button type="button" onClick={reset} className="font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush">
-                  Undo changes
+                  Undo<span className="max-sm:sr-only"> changes</span>
                 </button>
               )}
               {place !== "tool" && (
                 <a href="#tool" className="font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush">
-                  Switch client
+                  Switch<span className="max-sm:sr-only"> client</span>
                 </a>
               )}
             </span>
@@ -86,7 +99,7 @@ export function Bench({ place, answer, children }: { place: ToolPlace; answer: R
 /** What can be changed on the left, what comes of it on the right. */
 export const Work = ({ fields, children }: { fields: ReactNode; children: ReactNode }) => (
   <div className="mt-8 grid grid-cols-1 items-start gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,350px)_minmax(0,1fr)]">
-    <div>{fields}</div>
+    <div className="gap-x-14 gap-y-9 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:[&>*]:!mt-0">{fields}</div>
     <div className="min-w-0 space-y-12">{children}</div>
   </div>
 );

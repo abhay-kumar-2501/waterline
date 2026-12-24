@@ -1,3 +1,4 @@
+import { isEqual } from "es-toolkit";
 import { create } from "zustand";
 import { shape } from "../choices.ts";
 import { households } from "../data/samples.ts";
@@ -55,7 +56,7 @@ export function useDesk(): Desk {
     work,
     set,
     setYear: (part) => set({ year: { ...work.year, ...part } }),
-    reset: known && known !== start ? () => desk.setState((s) => ({ work: Object.fromEntries(Object.entries(s.work).filter(([id]) => id !== client.id)) })) : undefined,
+    reset: known && !isEqual(known, start) ? () => desk.setState((s) => ({ work: Object.fromEntries(Object.entries(s.work).filter(([id]) => id !== client.id)) })) : undefined,
     files,
   };
 }
