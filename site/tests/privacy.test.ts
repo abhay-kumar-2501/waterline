@@ -9,7 +9,7 @@ import { harvest } from "../app/engine/harvest.ts";
 import { TODAY } from "../app/engine/market.ts";
 import { gain, losers } from "../app/engine/story.ts";
 import { codeFor, KEY, keyFrom, PHRASE, ROUNDS } from "../app/privacy/code.ts";
-import { numberIn } from "../app/privacy/account-label.ts";
+import { numberAbove, numberIn } from "../app/privacy/account-label.ts";
 import { parseCsv } from "../app/privacy/csv.ts";
 import { findingsOf } from "../app/privacy/findings.ts";
 import { piecesOf, rowsFrom } from "../app/privacy/pdf-rows.ts";
@@ -18,7 +18,7 @@ import { findPrivate } from "../app/privacy/redact.ts";
 import { dateIn, dateInName } from "../app/privacy/statement-date.ts";
 import { kindOf, readStatement, Unreadable } from "../app/privacy/statement-file.ts";
 import { fromFile } from "../app/tool/client.ts";
-import { oldestPrices, priceDays, readingNotes, warnings } from "../app/tool/reading.ts";
+import { countedAccounts, oldPrices, priceDays, readingNotes, warnings } from "../app/tool/reading.ts";
 import { parseCents, parseDate, parseShares, parseSymbol, valueOf } from "../app/privacy/values.ts";
 
 const sample = (name: string) => readFileSync(new URL(`../../samples/${name}`, import.meta.url));
@@ -226,6 +226,11 @@ describe("files from other places", () => {
   it("reads recent trades, and keeps only the purchases", () => {
     expect(readText(sample("activity.csv").toString()).bought.map((t) => [t.symbol, t.shares])).toEqual([["NKE", 12_000_000], ["AAPL", 5_000_000]]);
   });
+  it("puts the trades of the two samples where they belong", () => {
+    const rows = (name: string) => ({ rows: parseCsv(sample(name).toString()) });
+    const s = readStatement([rows("positions-lots.csv"), rows("activity.csv")]);
+    expect([s.accounts.length, s.unclear, countedAccounts(s).map((a) => a.text)]).toEqual([2, [], ["Taxable, from December 22, 2026: five holdings and cash, $485,514 in all.", "For retirement, from December 22, 2026: two holdings and cash, $54,134 in all."]]);
+  });
   it("reads a PDF statement", async () => {
     const doc = await getDocument({ data: new Uint8Array(sample("statement.pdf")) }).promise;
     const s = readStatement([{ rows: rowsFrom(await piecesOf(doc)) }]);
@@ -359,9 +364,9 @@ describe("several files", () => {
     const s = readStatement(files);
     const f = findingsOf(s);
     const mine = <T extends { account: number }>(all: readonly T[], i: number) => all.filter((x) => x.account === i).map(({ account, ...x }) => JSON.stringify(x)).sort();
-    const accounts = s.accounts.map((a, i) => JSON.stringify([a, mine(s.holdings, i), mine(s.bought, i), mine(s.older, i)])).sort();
+    const accounts = s.accounts.map((a, i) => JSON.stringify([a, mine(s.holdings, i), mine(s.bought, i), s.counted[i]])).sort();
     const blocked = f.bought.map((p) => `${p.ticker} ${p.day} ${p.shares} ${p.ira} ${f.unplaced.has(p.id)}`).sort();
-    return { accounts, blocked, unclear: s.unclear, rest: [s.asOf, s.prices, s.copies, s.dayless, [...s.skipped].sort(), f.total, f.cash] };
+    return { accounts, blocked, unclear: s.unclear, rest: [s.asOf, s.prices, [...s.skipped].sort(), f.total, f.cash] };
   };
   /** Accounts, their value, losing purchases and doubts, which must be the same in every order. */
   const read = (...files: Opened[]) => {
@@ -386,7 +391,8 @@ describe("several files", () => {
     const { s, f, seen } = read(positions(older, one, NKE, PFE), positions(newer, one, NKE, PFE));
     expect(seen).toEqual([1, 6_400, 2, []]);
     expect([s.asOf, s.prices]).toEqual([day("2026-12-22"), [day("2026-12-22"), day("2026-12-22")]]);
-    expect(readingNotes(s, f).find((n) => n.about === "Older files")!.text).toContain("One account was also in an older statement from November 30, 2026.");
+    expect(countedAccounts(s)).toEqual([{ about: "Account 1", text: "Taxable, from December 22, 2026: two holdings, $6,400 in all. Left out: what it held on November 30, 2026." }]);
+    expect(readingNotes(s, f).find((n) => n.about === "Older files")!.text).toMatch(/can block a loss\.$/);
   });
   it("leaves out what was sold and the old cash as well", () => {
     const cash = (file: Opened, amount: string) => ({ rows: [...file.rows, ["4417-1111", "Individual", "Cash", "", "", "", amount]] });
@@ -395,7 +401,10 @@ describe("several files", () => {
     expect(s.accounts).toEqual([{ kind: "taxable", cash: 12_000_00 }]);
   });
   it.each(["...1111", "Brokerage XXXX1111", "44171111", "004417 1111", "Individual ...1111", "Account ending in 1111", "xxxx-1111"])("knows account 4417-1111 when it is written as %s", (written) => {
-    expect(read(positions(older, one, NKE, PFE), positions(newer, `${written},Individual`, NKE, PFE)).seen).toEqual([1, 6_400, 2, []]);
+    const { s, f, seen } = read(positions(older, one, NKE, PFE), positions(newer, `${written},Individual`, NKE, PFE));
+    expect(seen).toEqual([1, 6_400, 2, []]);
+    const byEnding = !/4417/.test(written);
+    expect(readingNotes(s, f).find((n) => n.about === "Older files")!.text.includes("The account was recognized only by the last digits of its number.")).toBe(byEnding);
   });
   it("joins two endings only if they are equally long, the words agree and nothing else fits", () => {
     const pair = (a: string, b: string, ...more: Opened[]) => read(positions(older, a, NKE), positions(newer, b, NKE), ...more).seen;
@@ -410,13 +419,45 @@ describe("several files", () => {
     expect(read(under("Jane Doe", older), under("Jane Doe", newer)).seen).toEqual([1, 3_540, 1, []]);
     expect(read(under("Jane Doe", older), under("John Roe", newer)).seen).toEqual([2, 7_080, 2, ["apart"]]);
   });
-  it("does not doubt that two whole numbers are two accounts", () => {
-    for (const other of ["4417-2222,Individual", "9917-1111,Individual", "...2222,Individual"]) expect([other, ...read(positions(older, one, NKE), positions(newer, other, NKE)).seen]).toEqual([other, 2, 7_080, 2, []]);
+  it("does not join two people under one number", () => {
+    const row = `NKE,100,14000,12/31/2021,3540`;
+    for (const above of ["Client number 12345678", "Customer ID 12345678", "Questions about your account 800-435-4000", "Account 12345678", "Account 8004354000"]) {
+      const file = (asOf: string, who: string) => ({ rows: parseCsv([above, `Holdings as of ${asOf}`, "Account Name,Symbol,Quantity,Cost Basis,Date Acquired,Market Value", `${who},${row}`].join("\n")) });
+      expect([above, ...read(file(older, "John Doe Individual"), file(newer, "Jane Doe Individual")).seen]).toEqual([above, 2, 7_080, 2, ["apart"]]);
+      expect([above, ...read(file(older, "John Doe Individual"), file(newer, "John Doe Roth IRA")).seen]).toEqual([above, 2, 7_080, 1, ["apart"]]);
+    }
+    for (const [a, b] of [["12345678 A,", "12345678 B,"], ["4417-1111,Individual", "4417-1111,Roth IRA"], ["4417-1111,John Doe", "4417-1111,Jane Doe"]] as const) {
+      expect([a, ...read(positions(older, a, NKE), positions(newer, b, NKE)).seen.slice(0, 2)]).toEqual([a, 2, 7_080]);
+      expect(read(joined(positions(newer, a, NKE), positions("", b, PFE))).seen[0]).toBe(2);
+    }
+    const made = (asOf: string, who: string) => ({ rows: [[`Prepared for: ${who}`], ...positions(asOf, one, NKE).rows] });
+    expect(read(made(older, "Jane Doe"), made(newer, "John Doe")).seen).toEqual([2, 7_080, 2, ["apart"]]);
+    expect(read(made(older, "Jane Doe"), made(newer, "Jane Doe"), positions("12/21/2026", one, NKE)).seen).toEqual([1, 3_540, 1, []]);
   });
-  it("keeps lists apart that have no number, and warns if they share a purchase", () => {
+  it("takes a number above a table only if it stands as an account number", () => {
+    const good = ["Account 4417-1111", "Account Number: 4417-1111", "Acct # 44171111", "Positions for account Individual ...358 as of 05:36 PM ET, 2026/09/30", "Individual Brokerage -4482", "Statement for account ending in 1111"];
+    expect(good.map((line) => numberAbove([line])?.replace(/\D/g, ""))).toEqual(["44171111", "44171111", "44171111", "358", "4482", "1111"]);
+    for (const line of ["Client number 12345678", "Client account 12345678", "Customer 12345678", "Phone 435-4000", "Call us about your account: 800-435-4000", "Account services 1-800-435-4000", "Account 435-4000", "Account 800 435 4000", "SSN XXX-XX-1120", "12345678", "Order 12345678", "1480 Birchwood Lane", "Account as of 12/22/2026"]) expect([line, numberAbove([line])]).toEqual([line, null]);
+    expect(numberAbove(["Account 4417-1111", "Account 4417-2222"])).toBe(null);
+  });
+  it("warns when one number begins with the other, or when every purchase is the same", () => {
+    const pair = (a: string, b: string, ...lots: Lot[]) => read(positions(older, a, NKE), positions(newer, b, ...lots)).seen;
+    expect(pair("12345678,Individual", "12345678-01,Individual", PFE)).toEqual([2, 6_400, 2, ["apart"]]);
+    expect(pair("12345678-02,Individual", "12345678-01,Individual", PFE)).toEqual([2, 6_400, 2, []]);
+    expect(pair("4417-1111,Individual", "4417-2222,Individual", NKE)).toEqual([2, 7_080, 2, ["apart"]]);
+  });
+  it("does not doubt that two whole numbers are two accounts", () => {
+    for (const other of ["4417-2222,Individual", "9917-1111,Individual", "...2222,Individual"]) expect([other, ...read(positions(older, one, NKE), positions(newer, other, NKE, PFE)).seen]).toEqual([other, 2, 9_940, 3, []]);
+  });
+  it("keeps lists apart that have no number, and warns unless the words differ", () => {
     for (const name of [",Individual", ","]) expect(read(positions(older, name, NKE, PFE), positions(newer, name, NKE)).seen).toEqual([2, 9_940, 3, ["apart"]]);
     expect(read(positions(older, one, NKE), positions(newer, ",Individual", NKE)).seen).toEqual([2, 7_080, 2, ["apart"]]);
-    expect(read(positions(older, ",Individual", NKE), positions(newer, ",Individual", PFE)).seen).toEqual([2, 6_400, 2, []]);
+    // Reinvested, sold in between, or cash alone: nothing in common, and still perhaps one account.
+    expect(read(positions(older, ",John Individual", NKE), positions(newer, ",John Individual", ["NKE", 101.5, 14_050, "12/31/2021", 3_593])).seen).toEqual([2, 7_133, 2, ["apart"]]);
+    expect(read(positions(older, ",John Individual", NKE), positions(newer, ",John Individual", PFE)).seen).toEqual([2, 6_400, 2, ["apart"]]);
+    const cash = (asOf: string, amount: string) => ({ rows: parseCsv(`Holdings as of ${asOf}\n${columns}\n,John Individual,Cash,,,,${amount}`) });
+    expect(read(cash(older, "9000"), cash(newer, "9500")).s.unclear).toEqual(["apart"]);
+    expect(read(positions(older, ",John Individual", NKE), positions(newer, ",Jane Individual", PFE)).seen).toEqual([2, 6_400, 2, []]);
     // A year is not a number, so these two trusts are not known to be one.
     expect(read(positions(older, "Trust 2019,", NKE), positions(newer, "Trust 2019,", NKE)).seen).toEqual([2, 7_080, 2, ["apart"]]);
   });
@@ -425,25 +466,37 @@ describe("several files", () => {
     expect(read(twice).seen).toEqual([2, 7_080, 2, []]);
     expect(read(twice, positions(older, "...1111,Jane Doe", NKE)).seen).toEqual([3, 10_620, 3, ["apart"]]);
     const kinds = (asOf: string) => joined(positions(asOf, "4417-1111,Individual", NKE), positions("", "4417-1111,Roth IRA", PFE));
-    expect(read(kinds(older), kinds(newer)).seen).toEqual([2, 6_400, 1, []]);
+    expect(read(kinds(newer)).seen).toEqual([2, 6_400, 1, []]);
+    // Even if that means that a number with two lists in one file proves nothing.
+    expect(read(kinds(older), kinds(newer)).seen).toEqual([4, 12_800, 2, ["apart"]]);
+    const types = (asOf: string) => ({ rows: parseCsv(`Holdings as of ${asOf}\nAccount Number,Account Type,Symbol,Quantity,Cost Basis,Date Acquired,Market Value\n4417-1111,Cash,${NKE.join()}\n4417-1111,Margin,${PFE.join()}`) });
+    expect(read(types(older), types(newer)).seen).toEqual([1, 6_400, 2, []]);
     const header = (n: string) => [`Account ${n}`, "Account,Symbol,Quantity,Cost Basis,Date Acquired,Market Value", `Individual,${NKE.join()}`];
     expect(readText([...header("...1111"), ...header("...2222")].join("\n")).accounts).toHaveLength(2);
   });
   it("counts a file that was opened twice once, with the day that one of the two gives", () => {
     for (const name of [one, "...1111,", ",Individual", ","]) {
-      const { s, f, seen } = read(positions("", name, NKE, PFE), positions(newer, name, NKE, PFE), positions("", name, NKE, PFE));
-      expect([...seen, s.copies, s.prices?.[0]]).toEqual([1, 6_400, 2, [], 2, day("2026-12-22")]);
-      expect(readingNotes(s, f).find((n) => n.about === "Opened twice")!.text).toBe("Two files were copies of others and did not count.");
+      const { s, seen } = read(positions("", name, NKE, PFE), positions(newer, name, NKE, PFE), positions("", name, NKE, PFE));
+      expect([...seen, s.counted[0].copies, s.prices?.[0]]).toEqual([1, 6_400, 2, [], 2, day("2026-12-22")]);
+      expect(countedAccounts(s)[0].text).toContain("from December 22, 2026: two holdings, $6,400 in all. Left out: two copies of the same file.");
     }
     expect(read(trades(",", ["NKE", 5, "12/15/2026"]), trades(",", ["NKE", 5, "12/15/2026"])).f.bought).toHaveLength(1);
+    expect(read(positions(newer, "4417-1111 / 556677,", NKE), positions(newer, "4417-2222 / 556677,", NKE)).seen).toEqual([2, 7_080, 2, ["apart"]]);
   });
   it("replaces only the accounts that the newer file has, and says that the days differ", () => {
     const { s, f, seen } = read(joined(positions(older, one, NKE, PFE), positions("", "4417-2222,Joint", PFE)), positions(newer, one, NKE));
     expect(seen).toEqual([2, 6_400, 2, []]);
     const client = fromFile(s, "file-1", "Your file");
-    expect([priceDays(client), oldestPrices(client)]).toEqual(["November 30, 2026 to December 22, 2026", day("2026-11-30")]);
-    expect(warnings(client)).toEqual([expect.stringContaining("The accounts are from different days, November 30, 2026 to December 22, 2026.")]);
-    expect(readingNotes(s, f)[0].text).toContain("from November 30, 2026 to December 22, 2026");
+    expect([priceDays(client), oldPrices(client, day("2026-12-07")), oldPrices(client, day("2026-12-24"))]).toEqual(["November 30 to December 22, 2026", undefined, "The prices are from November 30 to December 22, 2026. Read newer files before placing these orders."]);
+    expect(warnings(client)).toEqual([expect.stringContaining("The accounts are from different days, November 30 to December 22, 2026.")]);
+    expect(countedAccounts(s).map((a) => a.text)).toEqual(["Taxable, from December 22, 2026: one holding, $3,540 in all. Left out: what it held on November 30, 2026.", "Taxable, from November 30, 2026: one holding, $2,860 in all."]);
+    expect(readingNotes(s, f)[0].text).toBe("Two investments in two accounts.");
+  });
+  it("does not claim a day for an account that gives none", () => {
+    const days = (...files: Opened[]) => priceDays(fromFile(read(...files).s, "file-1", "Your file"));
+    expect(days(positions(newer, one, NKE), positions("", "4417-2222,Individual", PFE))).toBe("December 22, 2026 and an unknown day");
+    expect(days(positions("", one, NKE))).toBe("an unknown day");
+    expect(days(positions("12/22/2025", one, NKE), positions(newer, "4417-2222,Individual", PFE))).toBe("December 22, 2025 to December 22, 2026");
   });
   it("combines holdings with trades of the same account, and counts trades from an older file", () => {
     const { s, f } = read(positions(newer, one, NKE, ["PFE", 10, 300, "12/10/2026", 286]), trades(one, ["PFE", 10, "12/10/2026"], ["NKE", 40, "12/15/2026"]), positions(older, one, NKE), trades("...1111,Individual", ["NKE", 40, "12/15/2026"], ["NKE", 5, "11/25/2026"]));
@@ -481,7 +534,7 @@ describe("several files", () => {
   it("comes to the same in every order, for any files", () => {
     let seed = 7;
     const pick = <T>(all: readonly T[]): T => all[(seed = (seed * 48_271) % 2_147_483_647) % all.length];
-    const numbers = ["4417-1111", "44171111", "9917-1111", "...1111", "XXXX1111", "...111", "...21111", "Z4417111", "Trust 2019", "", ""];
+    const numbers = ["4417-1111", "44171111", "9917-1111", "...1111", "XXXX1111", "...111", "...21111", "Z4417111", "Trust 2019", "12345678-01", "12345678", "", ""];
     const names = ["Jane Doe", "John Doe", "Individual", "Roth IRA", "", ""];
     const lots: Lot[] = [NKE, PFE, ["NKE", 40, 2_000, "12/10/2026", 1_416], ["NKE", 100, 14_000, "", 3_540], ["PFE", 10, 300, "12/10/2026", 286]];
     const doubts = new Set<string>();
@@ -489,7 +542,9 @@ describe("several files", () => {
       const files = Array.from({ length: pick([2, 3, 3, 4]) }, (): Opened => {
         const list = (asOf: string) => (pick([1, 1, 1, 0]) ? positions(asOf, `${pick(numbers)},${pick(names)}`, ...new Set([pick(lots), pick(lots), pick(lots)])) : trades(`${pick(numbers)},${pick(names)}`, ["NKE", pick([40, 5]), "12/10/2026"]));
         const asOf = pick([older, newer, newer, ""]);
-        return pick([1, 1, 0]) ? list(asOf) : joined(list(asOf), list(""));
+        const made = pick([1, 1, 0]) ? list(asOf) : joined(list(asOf), list(""));
+        const above = pick(["", "", "", "Prepared for: Jane Doe", "Account 4417-1111", "Client number 12345678"]);
+        return above ? { rows: [[above], ...made.rows] } : made;
       });
       if (pick([1, 0, 0])) files.push(pick(files));
       const first = outcome(files);
@@ -500,8 +555,9 @@ describe("several files", () => {
   }, 60_000);
   it("forgets every account number and name, also one in a heading", () => {
     const heading = parseCsv(["Holdings as of 12/22/2026", "Symbol (Jane Secretname),Quantity,Cost Basis,Market Value,Jane Secretname 4417-1111,Secretname", "NKE,1,2,3,4,5"].join("\n"));
-    const { s, f } = read(positions(older, "4417-1111,Jane Secretname", NKE), positions(newer, "...1111,Jane Secretname", NKE), trades("...1111,Jane Secretname", ["NKE", 5, "12/15/2026"]), { rows: heading });
-    expect(JSON.stringify([s, f, readingNotes(s, f), warnings(fromFile(s, "file-1", "Your file"))])).not.toMatch(/1111|secretname/i);
+    const { s, f, seen } = read(positions(older, "4417-1111,Jane Secretname", NKE), positions(newer, "...1111,Jane Secretname", NKE), trades("...1111,Jane Secretname", ["NKE", 5, "12/15/2026"]), { rows: heading });
+    expect(seen[0]).toBe(2);
+    expect(JSON.stringify([s, f, readingNotes(s, f), countedAccounts(s), warnings(fromFile(s, "file-1", "Your file"))])).not.toMatch(/1111|secretname/i);
     expect(readingNotes(s, f).find((n) => n.about === "Dropped")!.text).toBe("Account Number, Account Name and two other columns.");
   });
 });
