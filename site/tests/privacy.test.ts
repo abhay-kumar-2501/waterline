@@ -94,7 +94,7 @@ describe("account codes", () => {
   });
 });
 
-describe("the family's own statement", () => {
+describe("the example's own statement", () => {
   const statement = readText(statementCsv);
   const f = findingsOf(statement);
   it("gives the results the rest of the site shows", () => {

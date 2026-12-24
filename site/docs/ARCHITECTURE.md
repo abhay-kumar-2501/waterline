@@ -134,7 +134,7 @@ For the website the input comes from `planFor` in `example.ts`. For a client, `p
 
 - **`prices`** holds what a file says each holding is worth, as cents for a number of shares. Whatever is not in it has its price on September 30.
 - **`goal` and `alike`** turn a goal such as "half in US stocks" into funds. Money for stocks goes into the fund the client already has the most of for that job, so nothing is sold to buy its twin. Money for bonds always goes into one broad fund, so that an older one can be sold at a loss.
-- **`whole`** marks many small purchases that count as one. Purchases worth less than $2,500, as reinvested dividends leave behind, are put together when they are the same holding and are taxed alike on every date. The solver sells such a group in one go or keeps it.
+- **`whole`** marks many small purchases that count as one. The smallest purchases, as reinvested dividends leave behind, are put together when they are the same holding and are taxed alike on every date, until about 70 pieces are left or one of each kind. The solver sells such a group in one go or keeps it, and the proof of how good the plan is counts every purchase on its own.
 - **`retirementCash`** is uninvested money inside retirement accounts. Each kind of account pays for its own purchases, so it can only buy there.
 
 Very large holdings are traded in blocks of ten, a hundred or more shares, because the solver only counts to 100,000. The last block to go takes the odd shares with it.
@@ -164,7 +164,7 @@ Solving takes from a moment to a few seconds. For the example with its own incom
 | `npm test` | The rules, one by one, and that every stored plan stays within its limit |
 | `npm run check` | The site and the independent program agree on random tax returns and sales |
 | `npm run check:model` | Tax-Calculator makes the same of the same returns |
-| `npm run check:plans` | Plans replay to the same cents, and are as close to the best as they say |
+| `npm run check:plans` | Plans replay to the same cents, and are as close to the best as they say. After `--`, `clients`, `files`, `profits` or `odd` checks plans for sample clients, made-up brokerage files, any mix of earlier profits and losses, and portfolios at the edge |
 | `npm run check:funds` | Prices, overlaps and interest, read again from the raw filings |
 | `npm run check:bonds` | Each bond fund shares about half of its money with the one that replaces it, loan by loan |
 | `npm run check:prices` | The same prices in another company's filings |

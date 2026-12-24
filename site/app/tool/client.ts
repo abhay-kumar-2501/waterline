@@ -5,7 +5,7 @@
 import { groupBy, isEqual, sortBy } from "es-toolkit";
 import { CASH_SINCE, GOAL, planFor, RESERVE, RETIREMENT, YEAR } from "../data/example.ts";
 import { JOBS, jobFund } from "../data/names.ts";
-import type { Household } from "../data/samples.ts";
+import type { SampleClient } from "../data/samples.ts";
 import { retirementOf } from "../data/samples.ts";
 import { day, longTermFrom, tradingDayFrom, tradingDayTo, yearOf, type Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
@@ -56,7 +56,7 @@ export interface Work {
 
 const inMillionths = <T extends { shares: number }>(x: T): T => ({ ...x, shares: x.shares * 1000 });
 
-export function fromSample(h: Household, index: number): Client {
+export function fromSample(h: SampleClient, index: number): Client {
   const inside = h.known ? RETIREMENT : retirementOf(h, index);
   return {
     id: h.code,

@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { Fleet, type Bar } from "../charts/Fleet.tsx";
-import { CLIENTS, households, type Household } from "../data/samples.ts";
+import { CLIENTS, sampleClients, type SampleClient } from "../data/samples.ts";
 import { SWAPS } from "../data/swaps.ts";
 import { color } from "../design.ts";
 import type { Day } from "../engine/dates.ts";
@@ -118,7 +118,7 @@ const FILLS = { saved: color.sand, kept: color.dune };
 const LEAST = { min: 0, max: 25_000_00, step: 500_00 };
 const FEW = 12;
 
-const all = households();
+const all = sampleClients();
 const seconds = (ms: number) => (Math.max(1, ms) / 1000).toFixed(3);
 /** Two amounts added after rounding each to whole dollars, so that a row adds up to what it shows. */
 const together = (a: number, b: number) => dollars(100 * (Math.round(a / 100) + Math.round(b / 100)));
@@ -137,15 +137,15 @@ const change = useListing.setState;
 let first: Scan | undefined;
 const useScan = (): Scan => useListing((s) => s.result) ?? (first ??= scan(all));
 
-const nameFor = (f: Finding) => (f.household.known ? "The example portfolio" : `Client ${f.household.code}`);
+const nameFor = (f: Finding) => (f.sample.known ? "The example portfolio" : `Client ${f.sample.code}`);
 
 function Samples() {
   const { findings } = useScan();
   const { by, least, open, everyRow } = useListing();
   const sorted = useMemo(() => [...findings].sort((a, b) => b[by] - a[by]), [findings, by]);
   const listed = useMemo(() => sorted.filter((f) => f[by] >= least), [sorted, by, least]);
-  const bars = sorted.map((f): Bar => ({ id: f.household.code, known: f.household.known, parts: by === "free" ? [f.free] : [by === "kept" ? 0 : f.saved, by === "saved" ? 0 : f.kept] }));
-  const byCode = new Map(findings.map((f) => [f.household.code, f]));
+  const bars = sorted.map((f): Bar => ({ id: f.sample.code, known: f.sample.known, parts: by === "free" ? [f.free] : [by === "kept" ? 0 : f.saved, by === "saved" ? 0 : f.kept] }));
+  const byCode = new Map(findings.map((f) => [f.sample.code, f]));
   const show = (code: string) => {
     const amount = byCode.get(code)![by];
     // A pale bar joins the list first.
@@ -201,7 +201,7 @@ function Samples() {
       {listed.length > 0 && (
         // Rows that are scrolled to stop below the bars at the top, which are higher here than on the website.
         <div className="mt-8 [&_tr]:scroll-mt-44 md:[&_tr]:scroll-mt-28">
-          <SortTable rows={listed} columns={by === "free" ? FOR_PROFIT : FOR_GAIN} keyOf={(f) => f.household.code} detail={(f) => <Details f={f} />} open={open} onOpen={(open) => change({ open })} most={everyRow ? listed.length : FEW} />
+          <SortTable rows={listed} columns={by === "free" ? FOR_PROFIT : FOR_GAIN} keyOf={(f) => f.sample.code} detail={(f) => <Details f={f} />} open={open} onOpen={(open) => change({ open })} most={everyRow ? listed.length : FEW} />
           {listed.length > FEW && (
             <button type="button" onClick={() => change({ everyRow: !everyRow })} className={`mt-5 text-small ${link}`}>
               {everyRow ? `Show only the first ${inWords(FEW)}` : `Show all ${count(listed.length)}`}
@@ -226,7 +226,7 @@ const amount = (cents: number): ReactNode => (cents ? dollars(cents) : none);
 
 /** On a phone there is room for three columns, so the ones that are being counted go there. */
 const columnsFor = (profit: boolean): readonly SortColumn<Finding>[] => [
-  { id: "client", head: "Client", value: (f) => f.household.code, cell: (f) => (f.household.known ? "The example" : <span className="whitespace-nowrap">{f.household.code}</span>) },
+  { id: "client", head: "Client", value: (f) => f.sample.code, cell: (f) => (f.sample.known ? "The example" : <span className="whitespace-nowrap">{f.sample.code}</span>) },
   { id: "losses", head: "Losses", value: (f) => f.losses, cell: (f) => amount(f.losses), right: true, wide: true },
   { id: "saved", head: "Tax saved", value: (f) => f.saved, cell: (f) => amount(f.saved), right: true, wide: true },
   { id: "kept", head: "Interest after tax", value: (f) => f.kept, cell: (f) => amount(f.kept), right: true, wide: true },
@@ -239,7 +239,7 @@ const [FOR_GAIN, FOR_PROFIT] = [columnsFor(false), columnsFor(true)];
 const FILES: Readonly<Record<Status, string>> = { joint: "Married and filing jointly", single: "Filing as a single person", head: "Filing as a single parent" };
 
 /** What a year holds so far besides wages: profit, losses, and losses left from earlier years. */
-function soFar({ year }: Household): string {
+function soFar({ year }: SampleClient): string {
   const { long, short, carriedLong } = year;
   const taken = [
     long > 0 ? `${dollars(long)} of profit on things held for more than a year` : "",
@@ -249,12 +249,12 @@ function soFar({ year }: Household): string {
 }
 
 function Details({ f }: { f: Finding }) {
-  const { year, cash, rate, code } = f.household;
+  const { year, cash, rate, code } = f.sample;
   const few = enough(f);
   const others = f.sales.length - few.sales;
   const facts = [
     `${FILES[year.status]}, with ${dollars(year.wages)} of wages and ${dollars(year.dividends + year.interest)} of dividends and interest.`,
-    soFar(f.household),
+    soFar(f.sample),
     f.saved > 0 ? `Selling everything below cuts the federal tax from ${dollars(f.before.total)} to ${dollars(f.after.total)}.` : f.losses > 0 ? "Selling the losses would not lower this year's tax." : "",
     f.saved > 0 && others > 0 ? justAsWell(f, few, others) : "",
     f.interest > 0 ? `The ${dollars(cash)} of cash earns ${percent(rate / 10_000, 2)} a year. In Treasury bills it would earn ${dollars(f.interest)} more, ${f.kept < f.interest ? `or ${dollars(f.kept)} after tax` : "and none of it would be taxed"}.` : "",

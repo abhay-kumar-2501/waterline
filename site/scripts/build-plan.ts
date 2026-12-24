@@ -1,4 +1,4 @@
-/** Works out ahead of time what the first pages quote: the plan the site opens with, and the largest company in the family's funds. `npm run plan`. */
+/** Works out ahead of time what the first pages quote: the plan the site opens with, and the largest company in the example's funds. `npm run plan`. */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import loadHighs from "highs";

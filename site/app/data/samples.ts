@@ -16,7 +16,7 @@ export const CLIENTS = 150;
 /** Where the example sits among them. */
 const KNOWN = 58;
 
-export interface Household {
+export interface SampleClient {
   code: string;
   known: boolean;
   year: Return;
@@ -35,7 +35,7 @@ const FUNDS = ["SPY", "SPY", "SPAB", "SPDW", "SPEM", "MDY", "SPSM", "XLK", "XLF"
 const OWNED = TICKERS.filter((t) => t in SWAPS);
 const hundreds = (dollars: number) => Math.round(dollars / 100) * 100_00;
 
-export function households(): Household[] {
+export function sampleClients(): SampleClient[] {
   const { chance, whole, between, size, pick } = generator(20260930);
   const codes = new Set<string>();
   const code = () => {
@@ -45,7 +45,7 @@ export function households(): Household[] {
     return c;
   };
 
-  const invent = (): Household => {
+  const invent = (): SampleClient => {
     const wealth = size(150_000, 6_000_000);
     const retired = chance(0.22);
     const dividends = hundreds(wealth * between(0.008, 0.02));
@@ -97,7 +97,7 @@ export function households(): Household[] {
 const INSIDE = ["SPY", "SPY", "SPDW", "SPEM", "SPAB", "SPAB", "XLK", "MDY", "SPSM", "AAPL", "MSFT", "NVDA"];
 
 /** What a sample client holds in retirement accounts. It has dice of its own, so that nothing else depends on it. */
-export function retirementOf({ lots, recent }: Household, index: number): { ticker: string; shares: number }[] {
+export function retirementOf({ lots, recent }: SampleClient, index: number): { ticker: string; shares: number }[] {
   const { chance, whole, between, pick } = generator(8_800_000 + index);
   const held = new Map<string, number>();
   const add = (ticker: string, shares: number) => held.set(ticker, (held.get(ticker) ?? 0) + shares);

@@ -1,14 +1,14 @@
 import { isEqual } from "es-toolkit";
 import { create } from "zustand";
 import { shape } from "../choices.ts";
-import { households } from "../data/samples.ts";
+import { sampleClients } from "../data/samples.ts";
 import { TODAY } from "../engine/market.ts";
 import type { Return } from "../engine/tax.ts";
 import type { Statement } from "../privacy/statement-file.ts";
 import { fromFile, fromSample, startFor, type Client, type Work } from "./client.ts";
 import { desk } from "./desk.ts";
 
-export const SAMPLES: readonly Client[] = households().map(fromSample);
+export const SAMPLES: readonly Client[] = sampleClients().map(fromSample);
 const example = SAMPLES.find((c) => c.from === "example")!;
 
 /** Portfolios read from a file. They are kept in this tab's memory only, and are gone when it closes. */

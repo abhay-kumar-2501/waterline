@@ -7,7 +7,7 @@ import { chancesOf, HOW_LISTED, rowsFor } from "../app/tool/chances.ts";
 import { countedAccounts, warnings } from "../app/tool/reading.ts";
 import { checks, saleOf } from "../app/tool/sale.ts";
 import { SAMPLES } from "../app/tool/store.ts";
-import { households } from "../app/data/samples.ts";
+import { sampleClients } from "../app/data/samples.ts";
 import { check } from "../app/engine/scan.ts";
 
 const row = (name: string, ...[client, work]: Parameters<typeof chancesOf>) => rowsFor(client, work, chancesOf(client, work)).find((r) => r.name === name)!;
@@ -33,17 +33,17 @@ describe("the page about a client", () => {
     expect(about(same.at(-1)! + 1)).toBe("The account pays more than Treasury bills do.");
   });
   it("says why the list and a client's own pages differ", () => {
-    const apart = households().map((h, i) => Math.abs(check(h).saved - saleOf(SAMPLES[i], startFor(SAMPLES[i])).saved));
+    const apart = sampleClients().map((h, i) => Math.abs(check(h).saved - saleOf(SAMPLES[i], startFor(SAMPLES[i])).saved));
     expect(Math.max(...apart)).toBeGreaterThan(2_000_00);
     expect(HOW_LISTED).toContain("waits for the first day on which no recent purchase blocks it");
     expect(HOW_LISTED).not.toContain("slightly");
   });
   it("keeps the same interest in the list as on a client's own page", () => {
-    for (const [i, h] of households().entries()) {
+    for (const [i, h] of sampleClients().entries()) {
       const { interest, kept } = check(h);
       if (interest) expect([h.code, kept]).toEqual([h.code, chancesOf(SAMPLES[i], startFor(SAMPLES[i])).kept]);
     }
-    expect(households().map(check).filter((f) => f.interest)).not.toHaveLength(0);
+    expect(sampleClients().map(check).filter((f) => f.interest)).not.toHaveLength(0);
   });
   it("warns about files it cannot tell apart, on the page about losses as well", () => {
     const table = (line: string) => ({ rows: parseCsv(`Symbol,Quantity,Cost Basis,Date Acquired,Market Value\n${line}`) });

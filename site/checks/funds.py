@@ -112,7 +112,7 @@ def main(path):
     report("Fund overlaps", len(data["pairs"]), wrong)
     print(f"  The furthest apart are {furthest:.6%} of a fund")
 
-    # ---- The companies behind the family's money
+    # ---- The companies behind the example's money
     inside = defaultdict(Fraction)
     for h in data["holdings"]:
         if h["ticker"] in weights:
@@ -123,7 +123,7 @@ def main(path):
             inside[company(stock)] += h["value"]
     mine = sorted(inside.values(), reverse=True)
     wrong = [f"number {i + 1}, {e['name']}: {float(m) / 100:,.2f}, not {e['cents'] / 100:,.2f}" for i, (e, m) in enumerate(zip(data["inside"], mine)) if abs(m - e["cents"]) > 5]
-    report("Companies behind the family's money, within five cents", len(data["inside"]), wrong)
+    report("Companies behind the example's money, within five cents", len(data["inside"]), wrong)
 
     # ---- Interest on bills and on idle cash
     days = [date.fromisoformat(d) for d in data["dates"]]

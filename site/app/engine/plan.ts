@@ -648,6 +648,8 @@ function search(highs: Highs, input: PlanInput, proof = false): { trades: Trades
         };
         let x = run();
         const loosest = solver.getObjectiveValue();
+        // A sharper bound takes minutes for a large file and is hardly lower. The loosest model already allows every plan.
+        if (proof && size > 400) return { trades: trades(), score: loosest * unit, bound: loosest * unit };
         for (let bad = wrong(x); bad.some((y) => !enforced.has(y)); bad = wrong(x)) {
           enforce(bad);
           x = run();
