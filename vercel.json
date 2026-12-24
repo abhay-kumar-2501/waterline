@@ -1,9 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "installCommand": "npm --prefix site ci",
-  "buildCommand": "npm --prefix site run build",
-  "outputDirectory": "site/dist",
+  "services": {
+    "site": {
+      "root": "site",
+      "framework": "vite",
+      "installCommand": "npm ci",
+      "buildCommand": "npm run build",
+      "outputDirectory": "dist"
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": { "service": "site" } }],
   "headers": [
     {
       "source": "/(.*)",
