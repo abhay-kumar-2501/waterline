@@ -1,6 +1,6 @@
 # How Waterline is built
 
-Waterline finds money that investments lose without anyone noticing: tax that could be canceled, interest that was never earned, and companies owned more often than their owner thinks. It has two parts, built together and served as one folder.
+Waterline finds money that investments lose without anyone noticing: tax that could be canceled, interest that was never earned and companies owned more often than their owner thinks. It has two parts, built together and served as one folder.
 
 | Part | Reader | What it does |
 |---|---|---|
@@ -69,7 +69,7 @@ It comes from nautical charts, where every color has one job.
 |---|---|
 | Blue | Under water: worth less than it cost, or money missed |
 | Gold | Above water: profit, tax saved, interest earned |
-| Magenta | Something the reader can change, and nothing else |
+| Magenta | Something the reader can change or press, and nothing else |
 | Slate | Telling things apart when nothing is won or lost |
 
 Where a chart shows money, area is dollars. The scale along the edge is the black and white bar of a sea chart. There is one typeface, Commissioner, with its flared style for headings. The page is white, without cards or decoration, and a dark bar at the top marks the tool.
@@ -109,7 +109,7 @@ flowchart LR
 
 **Speed.** Each page loads its own code when it is opened, and the website does not load the tool. The 3D scene draws only while it is on the screen, and for readers whose device asks for less motion only when something in it changes.
 
-**Where it runs.** The build is a folder of static files that link to each other by relative paths, so it works on any host, at the top of a domain or in a folder of one. There is no server and no request to any other site. It needs a browser from 2024 or later. `vercel.json`, at the top of the repository, has the settings for Vercel: files in `assets` have a hash of their content in their name and are kept for a year, and everything else is checked for a newer version on each visit. Its headers include a policy that lets the pages load files from their own address and nothing else. It makes three exceptions: WebAssembly for the solver, styles written into the page by React and Radix, and the icon, which is part of the page itself.
+**Where it runs.** The build is a folder of static files that link to each other by relative paths, so it works on any host, at the top of a domain or in a folder of one. There is no server and no request to any other site. It needs a browser from 2024 or later. `vercel.json`, at the top of the repository, has the settings for Vercel: files in `assets` have a hash of their content in their name and are kept for a year, and everything else is checked for a newer version on each visit. Its headers include a policy that lets the pages load files from their own address and nothing else. It makes three exceptions: WebAssembly for the solver, styles written into the page by its frame, React and Radix, and the icon, which is part of the page itself.
 
 ## One client
 

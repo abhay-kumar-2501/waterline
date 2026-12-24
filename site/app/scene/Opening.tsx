@@ -61,8 +61,12 @@ export function Opening() {
       </h1>
       <p className="mt-5 max-w-measure text-body-phone sm:text-body">
         Waterline finds the money that investments lose without anyone noticing. Each block is one purchase: a company, or a fund, which is a
-        basket of many. Gold is worth more than it cost. Blue is worth less, but selling it can cancel tax. The portfolio is an example, the
-        prices are real.
+        basket of many. Gold is worth more than it cost. Blue is worth less, but selling it can cancel tax. This is an example with
+        real prices. For yours,{" "}
+        <a href="#tool" className="font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush">
+          open the tool
+        </a>
+        .
       </p>
     </>
   );

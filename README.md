@@ -1,6 +1,6 @@
 # Waterline
 
-Waterline finds the money that investments lose without anyone noticing: tax that could be canceled, interest that was never earned, and a move to a better mix of investments that costs less tax when it is spread over years.
+Waterline finds the money that investments lose without anyone noticing: tax that could be canceled, interest that was never earned and a move to a better mix of investments that costs less tax when it is spread over years.
 
 | Part | What it is |
 |---|---|
