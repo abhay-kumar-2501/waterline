@@ -1,0 +1,7 @@
+"Transactions for Whitcombe Family accounts from 10/08/2026 to 12/22/2026"
+
+Account Number,Account Name,Trade Date,Action,Symbol,Description,Quantity,Price,Amount,Realized Gain/Loss
+4417-9950,Harold Whitcombe Roth IRA,12/10/2026,Reinvest Shares,NKE,NIKE INC CLASS B,12,$62.08,"-$745.00",
+4417-9950,Harold Whitcombe Roth IRA,12/10/2026,Cash Dividend,NKE,NIKE INC CLASS B,,,$745.00,
+4417-8823,Eleanor Whitcombe Individual,12/13/2026,Sell,VNQ,VANGUARD REAL ESTATE,-80,$89.10,"$7,128.00","($1,412.55)"
+4417-8823,Eleanor Whitcombe Individual,11/02/2026,Buy,AAPL,APPLE INC,5,$262.00,"-$1,310.00",

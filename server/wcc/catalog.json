@@ -1,0 +1,87 @@
+{
+  "_note": "index_group drives the 'substantially identical' test: two funds in the same group track the same index and are never treated as a safe swap for each other. The IRS has not published a bright-line test for ETFs, so review these groupings with your compliance team and edit them here.",
+  "funds": {
+    "SPY":  {"index_group": "sp500", "category": "us_large_blend"},
+    "IVV":  {"index_group": "sp500", "category": "us_large_blend"},
+    "VOO":  {"index_group": "sp500", "category": "us_large_blend"},
+    "SPLG": {"index_group": "sp500", "category": "us_large_blend"},
+    "SCHX": {"index_group": "dj_us_large", "category": "us_large_blend"},
+    "VV":   {"index_group": "crsp_us_large", "category": "us_large_blend"},
+    "VTI":  {"index_group": "crsp_us_total", "category": "us_large_blend"},
+    "ITOT": {"index_group": "sp_us_total", "category": "us_large_blend"},
+    "SCHB": {"index_group": "dj_us_broad", "category": "us_large_blend"},
+    "QQQ":  {"index_group": "nasdaq100", "category": "us_large_growth"},
+    "QQQM": {"index_group": "nasdaq100", "category": "us_large_growth"},
+    "VUG":  {"index_group": "crsp_us_large_growth", "category": "us_large_growth"},
+    "SCHG": {"index_group": "dj_us_large_growth", "category": "us_large_growth"},
+    "IWF":  {"index_group": "russell1000_growth", "category": "us_large_growth"},
+    "VTV":  {"index_group": "crsp_us_large_value", "category": "us_large_value"},
+    "SCHV": {"index_group": "dj_us_large_value", "category": "us_large_value"},
+    "IWD":  {"index_group": "russell1000_value", "category": "us_large_value"},
+    "IWM":  {"index_group": "russell2000", "category": "us_small"},
+    "VTWO": {"index_group": "russell2000", "category": "us_small"},
+    "IJR":  {"index_group": "sp600", "category": "us_small"},
+    "VB":   {"index_group": "crsp_us_small", "category": "us_small"},
+    "VEA":  {"index_group": "ftse_dev_ex_us", "category": "intl_developed"},
+    "IEFA": {"index_group": "msci_eafe_imi", "category": "intl_developed"},
+    "EFA":  {"index_group": "msci_eafe", "category": "intl_developed"},
+    "SCHF": {"index_group": "ftse_dev_ex_us_large", "category": "intl_developed"},
+    "VWO":  {"index_group": "ftse_em", "category": "intl_emerging"},
+    "IEMG": {"index_group": "msci_em_imi", "category": "intl_emerging"},
+    "EEM":  {"index_group": "msci_em", "category": "intl_emerging"},
+    "AGG":  {"index_group": "bbg_us_agg", "category": "us_core_bond"},
+    "BND":  {"index_group": "bbg_us_agg_float", "category": "us_core_bond"},
+    "SCHZ": {"index_group": "bbg_us_agg", "category": "us_core_bond"},
+    "MUB":  {"index_group": "ice_national_muni", "category": "us_muni"},
+    "VTEB": {"index_group": "sp_national_muni", "category": "us_muni"},
+    "TIP":  {"index_group": "tips_broad", "category": "us_tips"},
+    "SCHP": {"index_group": "tips_bbg", "category": "us_tips"},
+    "VNQ":  {"index_group": "msci_us_reit_25_50", "category": "us_reit"},
+    "SCHH": {"index_group": "dj_us_reit", "category": "us_reit"},
+    "XLK":  {"index_group": "sp_select_tech", "category": "sector_tech"},
+    "VGT":  {"index_group": "msci_us_imi_tech", "category": "sector_tech"},
+    "XLF":  {"index_group": "sp_select_fin", "category": "sector_fin"},
+    "VFH":  {"index_group": "msci_us_imi_fin", "category": "sector_fin"},
+    "XLV":  {"index_group": "sp_select_health", "category": "sector_health"},
+    "VHT":  {"index_group": "msci_us_imi_health", "category": "sector_health"},
+    "XLE":  {"index_group": "sp_select_energy", "category": "sector_energy"},
+    "VDE":  {"index_group": "msci_us_imi_energy", "category": "sector_energy"},
+    "XLP":  {"index_group": "sp_select_staples", "category": "sector_staples"},
+    "XLY":  {"index_group": "sp_select_disc", "category": "sector_disc"},
+    "XLI":  {"index_group": "sp_select_ind", "category": "sector_ind"},
+    "XLC":  {"index_group": "sp_select_comm", "category": "sector_comm"}
+  },
+  "stocks": {
+    "AAPL": "sector_tech", "MSFT": "sector_tech", "NVDA": "sector_tech",
+    "INTC": "sector_tech", "ADBE": "sector_tech", "CRM": "sector_tech",
+    "GOOGL": "sector_comm", "META": "sector_comm", "DIS": "sector_comm",
+    "AMZN": "sector_disc", "TSLA": "sector_disc", "NKE": "sector_disc",
+    "SBUX": "sector_disc", "HD": "sector_disc",
+    "JPM": "sector_fin", "BAC": "sector_fin", "BRK-B": "sector_fin",
+    "JNJ": "sector_health", "UNH": "sector_health", "PFE": "sector_health",
+    "MRNA": "sector_health", "XOM": "sector_energy", "CVX": "sector_energy",
+    "PG": "sector_staples", "KO": "sector_staples", "PEP": "sector_staples",
+    "BA": "sector_ind", "CAT": "sector_ind", "UPS": "sector_ind"
+  },
+  "same_issuer": [["GOOGL", "GOOG"], ["BRK-B", "BRK-A"], ["FOXA", "FOX"], ["NWSA", "NWS"]],
+  "models": {
+    "global-60-40": {
+      "name": "Global 60/40",
+      "weights": {"VTI": 0.38, "VEA": 0.15, "VWO": 0.07, "BND": 0.28, "VTEB": 0.10, "CASH": 0.02}
+    },
+    "global-80-20": {
+      "name": "Global 80/20",
+      "weights": {"VTI": 0.50, "VEA": 0.20, "VWO": 0.10, "BND": 0.12, "VTEB": 0.06, "CASH": 0.02}
+    },
+    "us-equity-core": {
+      "name": "US equity core",
+      "weights": {"VTI": 0.70, "VTV": 0.14, "IJR": 0.14, "CASH": 0.02}
+    }
+  },
+  "sweep": {
+    "_note": "Fallback sweep yields when the custodian file does not state one. Set these from your custodians' current rate sheets.",
+    "default_yield": 0.0005,
+    "reserve_pct": 0.02,
+    "alternative_haircut": 0.002
+  }
+}

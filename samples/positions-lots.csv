@@ -1,0 +1,15 @@
+"Unrealized gain/loss by lot for household as of 04:00 PM ET, 12/22/2026"
+"Prepared for: Eleanor Whitcombe, 1480 Birchwood Lane, Naperville, IL 60540"
+"SSN on file: 536-22-8841   Phone: (630) 555-0142   Email: eleanor.whitcombe@example.com"
+
+Account Number,Account Name,Household,Symbol,Description,Quantity,Price,Cost Basis,Date Acquired,Market Value,Notes
+4417-8823,Eleanor Whitcombe Individual,Whitcombe Family,NKE,NIKE INC CLASS B,420,$61.20,"$46,830.00",03/14/2022,"$25,704.00",gift from Harold
+4417-8823,Eleanor Whitcombe Individual,Whitcombe Family,PFE,PFIZER INC,1100,$25.10,"$48,950.00",08/02/2022,"$27,610.00",
+4417-8823,Eleanor Whitcombe Individual,Whitcombe Family,AAPL,APPLE INC,600,$270.00,"$25,200.00",02/11/2019,"$162,000.00",
+4417-8823,Eleanor Whitcombe Individual,Whitcombe Family,MSFT,MICROSOFT CORP,240,$480.00,"$31,920.00",06/03/2019,"$115,200.00",
+4417-8823,Eleanor Whitcombe Individual,Whitcombe Family,BND,VANGUARD TOTAL BOND MARKET,900,$74.00,"$76,500.00",01/19/2021,"$66,600.00",
+4417-8823,Eleanor Whitcombe Individual,Whitcombe Family,Cash & Cash Investments,,,,,,"$88,400.00",
+4417-9950,Harold Whitcombe Roth IRA,Whitcombe Family,VTI,VANGUARD TOTAL STOCK MARKET,150,$335.00,"$31,000.00",05/20/2021,"$50,250.00",
+4417-9950,Harold Whitcombe Roth IRA,Whitcombe Family,NKE,NIKE INC CLASS B,12,$61.20,"$745.00",12/10/2026,"$734.40",dividend reinvestment
+4417-9950,Harold Whitcombe Roth IRA,Whitcombe Family,Cash & Cash Investments,,,,,,"$3,150.00",
+Account Total,,,,,,,,,"$539,648.40",

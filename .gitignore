@@ -1,0 +1,14 @@
+.venv/
+node_modules/
+web/dist/
+site/dist/
+site/.cache/
+/data/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+*.duckdb
+*.duckdb.wal
+.env
+web/e2e/out/
