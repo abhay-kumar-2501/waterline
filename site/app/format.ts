@@ -39,7 +39,7 @@ export const capital = (s: string): string => s[0].toUpperCase() + s.slice(1);
 export const uncapital = (s: string): string => s[0].toLowerCase() + s.slice(1);
 const isFundName = (name: string) => / fund$/.test(name);
 /** A holding's name after "the": "technology fund", but "S&P 500 fund" and "Vanguard overseas fund". */
-export const mid = (name: string): string => (isFundName(name) && !/^(S&P|US|Vanguard|VanEck|iShares|Nasdaq|Russell)\b/.test(name) ? uncapital(name) : name);
+export const mid = (name: string): string => (isFundName(name) && !/^(S&P|US|Vanguard|VanEck|iShares|Fidelity|Schwab|Nasdaq|Russell)\b/.test(name) ? uncapital(name) : name);
 /** A holding inside a sentence: "the technology fund", "the S&P 500 fund", "another overseas fund", "Nike". */
 export const inText = (name: string): string => (!isFundName(name) ? name : name.startsWith("Another ") ? uncapital(name) : `the ${mid(name)}`);
 

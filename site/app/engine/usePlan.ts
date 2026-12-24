@@ -11,13 +11,25 @@ type Reply = { id: number; plan?: Plan; error?: string };
 let worker: Worker | undefined;
 let last = 0;
 let working = false;
+const wake = () => (worker ??= new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" }));
+/** The library of plans, once it is there. Without a connection it never comes, and everything is solved here. */
+const fetchLibrary = () =>
+  import("../data/plans.json").then(
+    (file) => void (library = file.default),
+    () => {},
+  );
+/** Fetches the solver ahead of time, so that a plan can be made with the network switched off. */
+export function prepareSolver(): void {
+  wake();
+  void fetchLibrary();
+}
 /** Solves away from the page. A question that nobody waits for any more is dropped, so the next one starts at once. */
 function solve(input: PlanInput, done: (reply: Reply) => void): void {
   if (working) {
     worker?.terminate();
     worker = undefined;
   }
-  worker ??= new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" });
+  wake();
   working = true;
   const id = ++last;
   const finish = (reply: Reply) => {
@@ -25,9 +37,12 @@ function solve(input: PlanInput, done: (reply: Reply) => void): void {
     working = false;
     done(reply);
   };
-  worker.onmessage = ({ data }: MessageEvent<Reply>) => finish(data);
-  worker.onerror = () => finish({ id, error: "The solver could not start in this browser." });
-  worker.postMessage({ id, input });
+  worker!.onmessage = ({ data }: MessageEvent<Reply>) => finish(data);
+  worker!.onerror = () => {
+    worker = undefined;
+    finish({ id, error: "The solver could not start in this browser." });
+  };
+  worker!.postMessage({ id, input });
 }
 
 const keyOf = (input: PlanInput) => JSON.stringify(input);
@@ -67,10 +82,7 @@ export function usePlan(input: PlanInput): Partial<Shown> & Solving {
 
   useEffect(() => {
     if (!library)
-      void import("../data/plans.json").then((file) => {
-        library = file.default;
-        setLoaded(true);
-      });
+      void fetchLibrary().then(() => setLoaded(true));
   }, []);
 
   useEffect(() => {
