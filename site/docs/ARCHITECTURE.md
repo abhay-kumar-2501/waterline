@@ -139,7 +139,7 @@ For the website the input comes from `planFor` in `example.ts`. For a client, `p
 
 Very large holdings are traded in blocks of ten, a hundred or more shares, because the solver only counts to 100,000. The last block to go takes the odd shares with it.
 
-Solving takes from a moment to a few seconds. For the example with its own income and goal, every combination of last year, yearly limit and last year with wages on Big moves was solved in advance: 2,121 plans, replayed from their share counts, which is instant. Everything else is solved when it is asked for, in a worker, so the page never freezes, and the last plan for the same portfolio stays on show until the new one is ready.
+Solving takes from a moment to a few seconds, and up to about 20 for a file with thousands of purchases. For the example with its own income and goal, every combination of last year, yearly limit and last year with wages on Big moves was solved in advance: 2,121 plans, replayed from their share counts, which is instant. Everything else is solved when it is asked for, in a worker, so the page never freezes, and the last plan for the same portfolio stays on show until the new one is ready.
 
 ## How the numbers stay right
 
