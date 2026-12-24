@@ -17,7 +17,7 @@ Needs Node 22.22 or later.
 npm --prefix site ci && npm --prefix site run build
 ```
 
-The finished site is in `site/dist`. Put that folder on any web host. On GitHub, every push to `main` tests and builds it too, and puts it live once GitHub Pages is on with GitHub Actions as its source. To work on it instead:
+The finished site is in `site/dist`. Put that folder on any web host. Once GitHub Pages is on, with GitHub Actions as its source, every push to `main` tests the site, builds it and puts it live. To work on it instead:
 
 ```bash
 npm --prefix site run dev

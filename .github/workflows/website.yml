@@ -1,5 +1,5 @@
-# Tests and builds the website in site/ on every push to main. Once GitHub Pages is on (Settings > Pages > Source:
-# GitHub Actions), the same run also puts it live. Until then those steps are skipped, so nothing fails.
+# Once GitHub Pages is on (Settings > Pages > Source: GitHub Actions), every push to main tests the website in site/,
+# builds it and puts it live. Until then the run is skipped. It can also be started by hand.
 name: Website
 
 on:
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event.repository.has_pages || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -41,14 +42,12 @@ jobs:
         run: npm --prefix site run build
 
       - name: Hand the site to Pages
-        if: github.event.repository.has_pages || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: site/dist
 
   live:
     needs: build
-    if: github.event.repository.has_pages || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
