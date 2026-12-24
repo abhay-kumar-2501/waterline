@@ -2,6 +2,7 @@ import { mapValues } from "es-toolkit";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { prepareSolver } from "../engine/usePlan.ts";
 import { dollars, shortDate } from "../format.ts";
+import { prepare as prepareReader } from "../privacy/read-file.ts";
 import { TOOL, type ToolPlace } from "../router.ts";
 import { Mark } from "../ui/Header.tsx";
 import { frame, useArrival } from "../ui/Page.tsx";
@@ -17,10 +18,10 @@ const FILES: Record<ToolPlace, () => Promise<{ default: React.ComponentType }>> 
 };
 const PAGES = mapValues(FILES, (file) => lazy(file));
 
-/** Fetches every page of the tool and the solver, so that all of it works with the network switched off before a file is opened. */
+/** Fetches every page of the tool, the solver and what reads a PDF, so that all of it works with the network switched off before a file is opened. */
 function prepare(): void {
   prepareSolver();
-  for (const file of Object.values(FILES)) file().catch(() => {});
+  for (const load of [prepareReader, ...Object.values(FILES)]) load().catch(() => {});
 }
 
 /** The tool has a frame of its own: a dark bar with its pages, and the open client under it on every one of them. */

@@ -158,10 +158,10 @@ function Planned({ wanted }: { wanted: PlanInput }) {
   );
 }
 
-/** What the solver says about itself is only of use when it could not start. */
-const isAway = (error: string) => /could not start/.test(error);
-const noPlan = (error: string) => (isAway(error) ? "No plan could be worked out" : "No plan was found for these choices");
-const reason = (error: string) => (isAway(error) ? error : "Another limit or another last year may help.");
+/** Either the planner looked and found nothing, or the solver never ran, and then no other choice would help. */
+const ran = (error: string) => error === "No plan was found.";
+const noPlan = (error: string) => (ran(error) ? "No plan was found for these choices" : "No plan could be worked out");
+const reason = (error: string) => (ran(error) ? "Another limit or another last year may help." : "The solver could not run in this browser.");
 
 /** What the colors in the picture stand for, as far as this client has them. */
 function Key({ input, plan }: { input: PlanInput; plan: Solved }) {

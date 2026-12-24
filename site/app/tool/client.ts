@@ -7,7 +7,7 @@ import { CASH_SINCE, GOAL, planFor, RESERVE, RETIREMENT, YEAR } from "../data/ex
 import { JOBS, jobFund } from "../data/names.ts";
 import type { Household } from "../data/samples.ts";
 import { retirementOf } from "../data/samples.ts";
-import { day, longTermFrom, tradingDayFrom, tradingDayTo, WASH_DAYS, yearOf, type Day } from "../engine/dates.ts";
+import { day, longTermFrom, tradingDayFrom, tradingDayTo, yearOf, type Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
 import { FIRST, LAST } from "../engine/library.ts";
 import { worthOf, type Lot, type Purchase } from "../engine/lots.ts";
@@ -161,8 +161,6 @@ export function planInput(c: Client, { goal, reserve, year, move, cash }: Work):
     return { ...input, lots: together(input) };
   }
   const round = (shares: number) => Math.round(shares / 1000);
-  // The plan may sell one losing purchase and keep another that is only weeks old, which would block the loss.
-  const late = losing(c).filter((l) => l.bought >= c.asOf - WASH_DAYS).map((l): Purchase => ({ id: `late ${l.id}`, ticker: l.ticker, day: l.bought, shares: l.shares, ira: false }));
   const lots = c.lots.map(({ worth, ...l }) => ({ ...l, shares: round(l.shares) })).filter((l) => l.shares > 0);
   const retirement = c.retirement.map((r) => ({ ticker: r.ticker, shares: round(r.shares) })).filter((r) => r.shares > 0);
   const held = groupBy([...c.lots.map((l) => ({ ticker: l.ticker, shares: round(l.shares), worth: worthOf(l) })), ...c.retirement.map((r) => ({ ...r, shares: round(r.shares) }))].filter((h) => h.shares > 0), (h) => h.ticker);
@@ -174,7 +172,7 @@ export function planInput(c: Client, { goal, reserve, year, move, cash }: Work):
     reserve: Math.min(reserve, cash.amount),
     retirementCash: c.retirementCash,
     year,
-    recent: [...c.recent, ...late].map((p) => ({ ...p, shares: round(p.shares) })),
+    recent: c.recent.map((p) => ({ ...p, shares: round(p.shares) })),
     ...goalFor(c, goal),
     from: saleDays(c)[0],
     ...move,

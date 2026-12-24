@@ -1,5 +1,6 @@
 import loadHighs from "highs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { placeLabels } from "../app/charts/TaxYears.tsx";
 import { start } from "../app/choices.ts";
 import { planFor } from "../app/data/example.ts";
 import { idleCash } from "../app/engine/cash.ts";
@@ -11,7 +12,9 @@ import { groupOf } from "../app/engine/same.ts";
 import { untaxedProfit } from "../app/engine/scan.ts";
 import { idle, openingPlan } from "../app/engine/story.ts";
 import { dollars } from "../app/format.ts";
+import { parseCsv } from "../app/privacy/csv.ts";
 import { readText } from "../app/privacy/read-file.ts";
+import { readStatement } from "../app/privacy/statement-file.ts";
 import { fromFile, invested, losing, planInput, saleDays, startFor, total, type Client } from "../app/tool/client.ts";
 import { answer, blockers, checks, enough, orders, saleOf, swapFor, taxYearOf, usesOf } from "../app/tool/sale.ts";
 import { SAMPLES } from "../app/tool/store.ts";
@@ -116,6 +119,35 @@ describe("what blocks a loss", () => {
   });
 });
 
+describe("a loss in several accounts and files", () => {
+  const HEAD = "Account Number,Account Name,Symbol,Description,Quantity,Cost Basis,Date Acquired,Market Value";
+  const TRADES = "Account Number,Account Name,Date,Action,Symbol,Quantity,Price";
+  const both = (holdings: readonly string[], trades: readonly string[] = []) =>
+    fromFile(readStatement([['"Holdings as of October 30, 2026"', HEAD, ...holdings], ...(trades.length ? [[TRADES, ...trades]] : [])].map((t) => ({ rows: parseCsv(t.join("\n")) }))), "file-1", "Your file");
+  // Each share of the old purchase loses $104.60.
+  const old = lot("NKE", 100, 14_000, "12/31/2021", 3_540);
+  const recent = lot("NKE", 40, 2_000, "10/20/2026", 1_416);
+  const trade = "1111-2222,Individual,10/20/2026,Buy,NKE,40,50.00";
+  const inIra = (number: string) => lot("NKE", 10, 500, "10/20/2026", 354, `${number},Roth IRA`);
+  const blockedIn = (c: Client, tick: (shares: number) => boolean) => saleOf(c, { ...startFor(c), ticked: losing(c).filter((l) => tick(l.shares / 1_000_000)).map((l) => l.id) }).blocked;
+  it("counts a purchase once when the holdings and the trades both show it", () => {
+    for (const c of [both([old, recent]), both([old, recent], [trade])]) {
+      expect([blockedIn(c, () => true), blockedIn(c, (n) => n === 100), blockedIn(c, (n) => n === 40)]).toEqual([0, 4_184_00, 0]);
+      expect(sum(planInput(c, startFor(c)).recent, (p) => p.shares)).toBe(40_000);
+    }
+  });
+  it("counts the shares that a list of trades has on top of the holdings", () => {
+    const c = both([old, lot("NKE", 25, 1_250, "10/20/2026", 885)], [trade]);
+    // 15 of the 40 were sold again, and still block 15 shares when the other 25 are sold too.
+    expect(blockedIn(c, (n) => n === 100)).toBe(4_184_00);
+    expect(blockedIn(c, () => true)).toBe(1_569_00);
+  });
+  it("counts the same purchase in two IRAs twice", () => {
+    expect(blockedIn(both([old, inIra("3333-4444")]), () => true)).toBe(1_046_00);
+    expect(blockedIn(both([old, inIra("3333-4444"), inIra("5555-6666")]), () => true)).toBe(2_092_00);
+  });
+});
+
 describe("what to buy instead", () => {
   const sells = (...tickers: string[]) => new Set(tickers.map(groupOf));
   it("is never something sold at a loss on the same day", () => {
@@ -129,6 +161,31 @@ describe("what to buy instead", () => {
   });
   it("is another one when the usual one is sold too", () => {
     expect([swapFor("AAPL", sells("AAPL")), swapFor("AAPL", sells("AAPL", "XLK"))].map((s) => s?.ticker)).toEqual(["XLK", "VGT"]);
+  });
+});
+
+describe("the words on the tax chart", () => {
+  it("have no line through them and do not meet", () => {
+    const base = 232;
+    for (const width of [272, 327, 520, 900])
+      for (const years of [1, 2, 4])
+        for (let line = 72; line <= base; line += 4)
+          for (let edge = 72; edge < base; edge += 4)
+            for (const bar of [line, (line + base) / 2, base]) {
+              const wide = width / years;
+              const amounts = Array.from({ length: years }, (_, i) => [i * wide + 1, i * wide + 50] as const);
+              const at = placeLabels({ base, line, bars: amounts.map(() => bar), amounts, name: [width - 124, width - 24], once: { edge, to: 130, box: wide } });
+              const texts = [{ x: [0, 130], y: at.once }, { x: [width - 124, width - 24], y: at.name }, ...amounts.map((x, i) => ({ x, y: at.amounts[i].y }))];
+              for (const [i, a] of texts.entries()) {
+                expect(line > a.y - 11 && line < a.y + 3).toBe(false);
+                for (const b of texts.slice(i + 1)) if (a.x[0] < b.x[1] && b.x[0] < a.x[1]) expect(Math.abs(a.y - b.y)).toBeGreaterThanOrEqual(13);
+              }
+            }
+  });
+  it("stay clear when the limit is just above the tax for everything at once", () => {
+    // $100,000 and $89,562 on a phone, in a plan of one year.
+    const at = placeLabels({ base: 232, line: 72, bars: [232], amounts: [[6, 24]], name: [180, 303], once: { edge: 88.7, to: 133, box: 327 } });
+    expect([at.once, at.name]).toEqual([63, 63]);
   });
 });
 
@@ -183,6 +240,14 @@ describe("a plan for a client", () => {
     for (const l of input.lots) expect(sum(plan.years.flatMap((y) => y.sold).filter((s) => s.lot.id === l.id), (s) => s.shares)).toBeLessThanOrEqual(l.shares);
     expect(sum(plan.years, (y) => y.added)).toBe(plan.total);
     expect(Math.max(...plan.years.map((y) => y.added))).toBeLessThanOrEqual(input.limit);
+  });
+  it("blocks no loss when a losing purchase is only days old", () => {
+    const c = file([lot("NKE", 1000, 140_000, "12/31/2021", 35_400), lot("NKE", 600, 30_000, "10/20/2026", 21_240), lot("AAPL", 300, 24_000, "06/30/2020", 99_906)]);
+    const plan = solve(planInput(c, startFor(c)));
+    const days = plan.years.filter((y) => y.sold.some((s) => s.ticker === "NKE")).map((y) => iso(y.on));
+    expect(days.length).toBeGreaterThan(0);
+    // From then on, the purchase of October 20 is more than 30 days old.
+    expect(days.every((on) => on >= "2026-11-20")).toBe(true);
   });
   it("sells half a share in one go once the limit covers its tax", () => {
     const work = startFor(half);

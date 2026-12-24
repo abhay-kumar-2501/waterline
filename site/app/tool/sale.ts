@@ -15,20 +15,8 @@ import { unseen } from "./reading.ts";
 /** The tax year a sale counts for. */
 export const taxYearOf = (c: Client): number => yearOf(saleDays(c)[0]);
 
-const keyOf = (p: { ticker: string; shares: number }, on: Day) => `${p.ticker} ${on} ${p.shares}`;
-
-/**
- * Every purchase that can block a loss when only the ticked ones are sold. A losing purchase that is kept blocks others
- * if it is recent enough, and one that is sold as a whole blocks nothing, even when a list of trades shows it as well.
- */
-export function blockers(c: Client, ticked: ReadonlySet<string>): Purchase[] {
-  const recent = losing(c).filter((l) => l.bought >= c.asOf - WASH_DAYS && !isUndated(c, l.id));
-  const sold = new Set(recent.filter((l) => ticked.has(l.id)).map((l) => keyOf(l, l.bought)));
-  const listed = c.recent.filter((p) => p.ira || !sold.has(keyOf(p, p.day)));
-  const known = new Set(listed.filter((p) => !p.ira).map((p) => keyOf(p, p.day)));
-  const kept = recent.filter((l) => !ticked.has(l.id) && !known.has(keyOf(l, l.bought)));
-  return [...listed, ...kept.map((l): Purchase => ({ id: `kept ${l.id}`, ticker: l.ticker, day: l.bought, shares: l.shares, ira: false }))];
-}
+/** Every purchase that can block a loss when only the ticked ones are sold. A losing purchase that is kept is one of them. */
+export const blockers = (c: Client, ticked: ReadonlySet<string>): Purchase[] => c.recent.filter((p) => !ticked.has(p.id));
 
 /** What the ticked sales do to the client's tax year. */
 export function saleOf(c: Client, { year, on, ticked }: Pick<Work, "year" | "on" | "ticked">): Harvest {
