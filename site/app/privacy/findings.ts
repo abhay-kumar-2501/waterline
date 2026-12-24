@@ -1,4 +1,5 @@
 /** What a statement shows once only the numbers are left: profits, losses, blocked losses and idle cash. */
+import { groupBy } from "es-toolkit";
 import { WASH_DAYS, type Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
 import { worthOf, type Lot, type Purchase } from "../engine/lots.ts";
@@ -9,7 +10,10 @@ export interface Findings {
   /** Purchases in ordinary accounts with a known cost and value. Shares are in millionths here. */
   lots: Lot[];
   losing: Lot[];
-  /** Every purchase with a date, in any account, except the shares that would be sold. */
+  /**
+   * Every purchase in any account that is new enough to block a loss on or after the day of the file. One that is also in
+   * `lots` has the same id there, so that it can be left out when it is sold.
+   */
   bought: Purchase[];
   /** Cash in ordinary accounts. */
   cash: number;
@@ -33,6 +37,8 @@ export interface Findings {
 }
 
 const LONG_AGO = 0;
+/** Files round parts of a share differently. A thousandth of one is not another purchase. */
+const ROUNDING = 1000;
 
 export function findingsOf(s: Statement): Findings {
   const kind = (account: number) => s.accounts[account].kind;
@@ -49,23 +55,25 @@ export function findingsOf(s: Statement): Findings {
   });
   const losing = lots.filter((l) => worthOf(l) < l.cost);
 
-  // The same purchase can stand in a list of holdings and in a list of trades.
-  const bought = new Map<string, Purchase>();
-  const add = (ticker: string, day: number, shares: number, account: number) => {
-    const id = `${ticker} ${day} ${shares} ${ira(account)}`;
-    bought.set(id, { id, ticker, day, shares, ira: ira(account) });
-  };
-  for (const h of theirs) {
-    const sold = !ira(h.account) && h.cost !== null && h.worth !== null && h.worth < h.cost;
-    if (h.bought !== null && !sold) add(h.symbol, h.bought, h.shares, h.account);
+  const idOf = new Map(complete.map((h, i) => [h, lots[i].id]));
+  const newest = Math.max(0, ...theirs.map((h) => h.bought ?? 0), ...s.bought.map((t) => t.day));
+  const since = Math.max(s.asOf ?? 0, newest) - WASH_DAYS;
+  const dated = theirs.filter((h) => h.bought !== null && h.bought >= since);
+  const bought = dated.map((h, i): Purchase => ({ id: idOf.get(h) ?? `held-${i}`, ticker: h.symbol, day: h.bought!, shares: h.shares, ira: ira(h.account) }));
+  // The same purchase can stand in a list of holdings and in a list of trades of one account. Only what the holdings lack is added.
+  const sameDay = groupBy(s.bought.filter((t) => t.day >= since && kind(t.account) !== "other"), (t) => `${t.account} ${t.symbol} ${t.day}`);
+  for (const [key, trades] of Object.entries(sameDay)) {
+    const { account, symbol, day } = trades[0];
+    const held = sum(dated.filter((h) => h.account === account && h.symbol === symbol && h.bought === day), (h) => h.shares);
+    const more = sum(trades, (t) => t.shares) - held;
+    if (more >= ROUNDING) bought.push({ id: `trade ${key}`, ticker: symbol, day, shares: more, ira: ira(account) });
   }
-  for (const t of s.bought) if (kind(t.account) !== "other") add(t.symbol, t.day, t.shares, t.account);
   const noDay = new Set(theirs.filter((h) => h.bought === null).map((h) => groupOf(h.symbol)));
 
   return {
     lots,
     losing,
-    bought: [...bought.values()],
+    bought,
     cash: sum(accounts.filter((a) => a.kind !== "retirement"), (a) => a.cash),
     investments: new Set(theirs.map((h) => h.symbol)).size,
     total: theirs.some((h) => h.worth === null) ? null : sum(theirs, (h) => h.worth!) + sum(accounts, (a) => a.cash),
@@ -74,7 +82,7 @@ export function findingsOf(s: Statement): Findings {
     others: s.accounts.length - accounts.length,
     untyped: accounts.filter((a) => a.kind === null).length,
     undated,
-    newest: Math.max(0, ...theirs.map((h) => h.bought ?? 0), ...s.bought.map((t) => t.day)),
+    newest,
     // Whatever is in the file was bought by the day it describes.
     unsure: (ticker, on) => noDay.has(groupOf(ticker)) && (s.asOf === null || on - s.asOf <= WASH_DAYS),
     incomplete: taxed.length - complete.length,
