@@ -7,8 +7,8 @@
  */
 import { uniq } from "es-toolkit";
 import type { Day } from "../engine/dates.ts";
-import { idOf, numberIn, wordsIn } from "./account-label.ts";
-import { accountsOf, type List, type Page, type Unclear } from "./same-account.ts";
+import { idOf, labelOf, numberAbove } from "./account-label.ts";
+import { accountsOf, type Account, type List, type Page, type Unclear } from "./same-account.ts";
 import { dateIn, dateInName } from "./statement-date.ts";
 import { parseCents, parseDate, parseShares, parseSymbol, validCusip, valueOf } from "./values.ts";
 
@@ -76,10 +76,10 @@ export const kindOf = (text: string): Kind | null =>
   SHELTERED.test(text) ? "retirement" : SOMEONE_ELSES.test(text) ? "other" : TAXABLE.test(text) ? "taxable" : PERHAPS_SHELTERED.test(text) ? "retirement" : null;
 
 const ACCOUNT_IN_TEXT = [
-  /\b(?:account|acct)\b\.?\s*(?:number|no\.?|#|num)?\s*[:#]?\s*([A-Z]{0,3}\d[\d-]{4,14})\b/gi,
-  /((?:\.{3}|…|[xX*]{2,}-?)\d{3,6})\b/g,
-  /\b([A-Z]\d{8}|\d{4}-\d{4}|\d{8,9})\b/g,
-  /\b(?:brokerage|ira|individual|joint|trust|account)\s+(-\d{4})(?![\d.,])/gi,
+  /\b(?:account|acct)\b\.?\s*(?:number|no\.?|#|num)?\s*[:#]?\s*([A-Z]{0,3}\d[\d-]{4,14})\b/i,
+  /((?:\.{3}|…|[xX*]{2,}-?)\d{3,6})\b/,
+  /\b([A-Z]\d{8}|\d{4}-\d{4}|\d{8,9})\b/,
+  /\b(?:brokerage|ira|individual|joint|trust|account)\s+(-\d{4})(?![\d.,])/i,
 ];
 const CASH = /^(cash|cash & cash investments|cash and cash investments|cash balance|core|bank sweep|sweep|cash & sweep.*|(fdic[- ])?insured deposit.*|bank deposit.*|held in (cash|fcash|money market)|pending activity)$/i;
 const TOTAL = /^((account|grand|sub|household|portfolio)[ -]?)?totals?\b/i;
@@ -121,14 +121,17 @@ export interface Statement {
   skipped: Map<string, number>;
   /** Files without a table of investments. */
   unread: number;
-  /** Older holdings that were left out, because another file has newer ones of the same account. */
-  older: { account: number; day: Day }[];
-  /** Accounts with holdings or cash from a day that no file gives. */
-  dayless: number;
-  /** Files that were opened twice. */
-  copies: number;
+  /** How many files were opened. */
+  files: number;
+  /** For each account, the day of its holdings and cash, and the lists that were left out. */
+  counted: Counted[];
   /** What the files leave open about which holdings belong to one account. */
   unclear: Unclear[];
+}
+
+export interface Counted extends Pick<Account, "older" | "undated" | "copies" | "byEnding"> {
+  /** Null when no file says it, and undefined when there are only trades. */
+  day: Day | null | undefined;
 }
 
 export class Unreadable extends Error {}
@@ -137,7 +140,7 @@ type Rows = readonly (readonly string[])[];
 
 /** Several files are read as one: an account that is certainly in more than one of them counts once, as the newest one shows it. */
 export function readStatement(files: readonly { rows: Rows; name?: string }[]): Statement {
-  const out: Statement = { asOf: null, prices: null, accounts: [], holdings: [], bought: [], kept: [], dropped: [], unnamed: 0, skipped: new Map(), unread: 0, older: [], dayless: 0, copies: 0, unclear: [] };
+  const out: Statement = { asOf: null, prices: null, accounts: [], holdings: [], bought: [], kept: [], dropped: [], unnamed: 0, skipped: new Map(), unread: 0, files: files.length, counted: [], unclear: [] };
   const unknown = new Set<string>();
   const read: List[][] = [];
   for (const [file, { rows, name = "" }] of files.entries()) {
@@ -153,12 +156,12 @@ export function readStatement(files: readonly { rows: Rows; name?: string }[]): 
   }
   if (out.unread === files.length)
     throw new Unreadable("No table of investments was found here. The file needs a heading for the symbol and one for the number of shares, and files from a bank have neither. For savings, the Idle cash page works with any balance.");
-  const { accounts, unclear, copies } = accountsOf(read);
-  for (const [account, { kind, page, bought, older }] of accounts.entries()) {
+  const { accounts, unclear } = accountsOf(read);
+  for (const [account, { kind, page, bought, older, undated, copies, byEnding }] of accounts.entries()) {
     out.accounts.push({ kind, cash: page?.cash ?? 0 });
     out.holdings.push(...(page?.holdings ?? []).map((h) => ({ account, ...h })));
     out.bought.push(...bought.map((t) => ({ account, ...t })));
-    out.older.push(...older.map((day) => ({ account, day })));
+    out.counted.push({ day: page?.day, older, undated, copies, byEnding });
     for (const why of page?.skipped ?? []) skip(out, why);
   }
   const days = accounts.flatMap((a) => a.page?.day ?? []);
@@ -168,8 +171,6 @@ export function readStatement(files: readonly { rows: Rows; name?: string }[]): 
     kept: uniq(out.kept),
     dropped: uniq(out.dropped).filter((heading) => !out.kept.includes(heading)),
     unnamed: unknown.size,
-    dayless: accounts.filter((a) => a.page?.day === null).length,
-    copies,
     unclear,
   };
 }
@@ -178,14 +179,13 @@ const skip = (out: Statement, why: string) => out.skipped.set(why, (out.skipped.
 
 /** What one file says about each account in it. Null when there is no table in it. */
 function readRows(rows: Rows, out: Statement, unknown: Set<string>, file: number): { asOf: Day | null; lists: List[] } | null {
-  const seen: { key: string; list: List }[] = [];
-  /** A whole number tells accounts apart, unless one of them is for retirement. Without one, any difference in the words does. */
-  const listFor = (text: string, shown: string, beside: string, kind: Kind | null): List => {
-    const number = numberIn(shown);
-    const key = number?.whole ? idOf(number) : text;
-    let list = seen.find((s) => s.key === key && (!kind || !s.list.kind || s.list.kind === kind))?.list;
-    if (!list) seen.push({ key, list: (list = { file, number, words: wordsIn(`${letterhead} ${section.about}`, beside), kind: null, pages: [], bought: [] }) });
-    list.kind ??= kind;
+  const seen = new Map<string, List>();
+  const listFor = (named: string, household: string, inRow: string, kind: Kind | null): List => {
+    const label = labelOf(named, household, inRow, `${letterhead}\n${section.about}`, section.shown);
+    // One file can write a whole number in two ways. Otherwise, whatever differs between the rows tells accounts apart.
+    const key = `${label.number?.whole ? `${idOf(label.number)} ${label.beside}` : `${section.number || (inRow ? "" : section.about)} ${named}`} ${household} ${kind}`;
+    let list = seen.get(key);
+    if (!list) seen.set(key, (list = { file, ...label, kind, pages: [], bought: [], copies: 0 }));
     return list;
   };
   const pageFor = (list: List, day: Day | null): Page => {
@@ -202,7 +202,7 @@ function readRows(rows: Rows, out: Statement, unknown: Set<string>, file: number
   let lead: string[] = [];
   /** The lines above the first table that are not about one account, and those that started this account. */
   let letterhead = "";
-  let section = { number: "", shown: "", about: "" };
+  let section: { number: string; shown: string | null; about: string } = { number: "", shown: null, about: "" };
   let asOf: Day | null = null;
   /** The day of the table, where one file has several. */
   let tableDay: Day | null = null;
@@ -221,12 +221,12 @@ function readRows(rows: Rows, out: Statement, unknown: Set<string>, file: number
         else unknown.add(heading);
       }
       // Lines that say whose account it is are short. Longer ones are advice and small print.
-      const text = lead.filter((line) => line.match(/\S*\w\S*/g)!.length < 15).join(" ");
-      const numbers = ACCOUNT_IN_TEXT.map((p) => uniq([...text.matchAll(p)].map((m) => m[1]))).find((all) => all.length) ?? [];
-      const [number] = numbers;
-      if (!tables) letterhead = lead.filter((line) => text.includes(line) && !kindOf(line) && !ACCOUNT_IN_TEXT.some((p) => line.search(p) >= 0)).join(" ");
+      const lines = lead.filter((line) => line.match(/\S*\w\S*/g)!.length < 15);
+      const text = lines.join("\n");
+      const number = ACCOUNT_IN_TEXT.map((p) => p.exec(text)?.[1]).find(Boolean);
+      if (!tables) letterhead = lines.filter((line) => !kindOf(line) && !ACCOUNT_IN_TEXT.some((p) => p.test(line))).join("\n");
       const [was, is] = [kindOf(section.about), kindOf(text)];
-      if (number) section = { number, shown: numbers.length > 1 ? "" : number, about: text };
+      if (number) section = { number, shown: numberAbove(lines), about: text };
       // "Roth IRA" above a table starts another account, unless this one has a number and a kind already.
       else if (is && is !== was && !(was && section.number)) section = { ...section, about: text };
       const day = dateIn(lead, tables++ === 0);
@@ -254,9 +254,7 @@ function readRows(rows: Rows, out: Statement, unknown: Set<string>, file: number
     if (TOTAL.test(label) || row.some((text) => /^(sub)?total$/i.test(text))) continue;
 
     const about = `${cell("accountType")} ${cell("owner")} ${cell("account")}`.trim();
-    // Without a number, the name and the kind of an account tell it from the others.
-    const shown = numberIn(cell("account")) ? cell("account") : section.shown;
-    const list = listFor(`${section.number || (cell("account") ? "" : section.about)} ${about}`, shown, `${cell("household")} ${about}`, kindOf(about) ?? kindOf(section.about));
+    const list = listFor(about, cell("household"), cell("account"), kindOf(about) ?? kindOf(section.about));
     const rowDay = parseDate(cell("asOf"));
     asOf ??= rowDay;
     const page = () => pageFor(list, rowDay ?? tableDay);
@@ -285,5 +283,5 @@ function readRows(rows: Rows, out: Statement, unknown: Set<string>, file: number
       page().holdings.push({ symbol, shares, cost, bought: parseDate(cell("bought")), worth: worth ?? valueOf(shares, cell("price")) });
     }
   }
-  return columns && { asOf: asOf ?? dateIn(lead), lists: seen.map((s) => s.list) };
+  return columns && { asOf: asOf ?? dateIn(lead), lists: [...seen.values()] };
 }

@@ -25,7 +25,7 @@ import { answer, chancesOf, HOW_LISTED, rowsFor, some, type Row } from "./chance
 import { total, type Client } from "./client.ts";
 import { Field, Fields } from "./Fields.tsx";
 import { Opener, switchTo } from "./Opener.tsx";
-import { nothingFound, readingNotes, warnings } from "./reading.ts";
+import { countedAccounts, nothingFound, readingNotes, warnings } from "./reading.ts";
 import { openClient, useDesk } from "./store.ts";
 import { link } from "./Take.tsx";
 import { Bench, Part, Work } from "./Tool.tsx";
@@ -34,6 +34,7 @@ export default function Clients() {
   const { client, work, files } = useDesk();
   const chances = useMemo(() => chancesOf(client, work), [client, work]);
   const read = client.file;
+  const counted = read ? countedAccounts(read.statement) : [];
   const empty = read && nothingFound(read.statement, read.findings);
   return (
     <Bench place="tool" answer={empty?.title ?? answer(chances)}>
@@ -46,6 +47,12 @@ export default function Clients() {
       <Work fields={<Opener files={files} current={client.id} />}>
         <ToDo rows={rowsFor(client, work, chances)} />
         <Accounts client={client} />
+        {counted.length > 0 && (
+          <section className="text-small">
+            <h2 className="mb-2 text-heading font-[620] flared">What was counted</h2>
+            <Terms items={counted} />
+          </section>
+        )}
         {read && (
           <section className="text-small">
             <h2 className="mb-2 text-heading font-[620] flared">How the file was read</h2>

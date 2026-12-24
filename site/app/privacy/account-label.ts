@@ -1,5 +1,5 @@
-/** What a file shows of whose account it is: the number, or the end of it, and the words beside it. Both are only compared and never handed on. */
-import { uniq } from "es-toolkit";
+/** What a file shows of whose account it is: the number, or the end of it, and the words around it. All of it is only compared and never handed on. */
+import { uniq, uniqBy } from "es-toolkit";
 import { parseDate } from "./values.ts";
 
 /** All of an account number, or only its ending. */
@@ -30,8 +30,52 @@ export const idOf = ({ letters, digits }: Shown): string => letters + digits;
 
 const DATES = /(?<!\b(?:dtd|dated|u\/a)\s*)(?:\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ -]\d{1,2}(?:st|nd|rd|th)?(?:,?[ -]\d{4})?\b|\b\d{1,2}:\d\d(?::\d\d)?\b)|-?\$?[\d,]+\.\d\d\b/gi;
 /** Words that say nothing about whose account it is. */
-const SAY_NOTHING = new Set("account accounts acct brokerage number no num for of the as at in on from to through ending positions holdings transactions activity history statement period date am pm et est edt".split(" "));
-/** The words beside a list that could tell it from others, in one order. `above` is the text over the table. */
-export const wordsIn = (above: string, beside: string): string =>
-  uniq(`${above.replace(DATES, " ")} ${beside}`.replace(ENDING, " ").replace(NUMBER, (all, _, n: string) => (isDate(n) || n.replace(/\D/g, "").length < 4 ? all : " ")).toLowerCase().split(/[^\p{L}\d]+/u))
-    .filter((word) => word && !SAY_NOTHING.has(word)).sort().join(" ");
+const SAY_NOTHING = new Set("account accounts acct brokerage number no num for of the as at in on from to through ending positions holdings transactions activity history statement period date am pm et est edt cash margin short".split(" "));
+/** The words that could tell one account from another. */
+function wordsOf(text: string, numbers = false): string[] {
+  const rest = numbers ? text : text.replace(ENDING, " ").replace(NUMBER, (all, _, n: string) => (isDate(n) || n.replace(/\D/g, "").length < 4 ? all : " "));
+  return rest.toLowerCase().split(/[^\p{L}\d]+/u).filter((word) => word && !SAY_NOTHING.has(word));
+}
+const inOrder = (words: readonly string[]) => uniq(words).sort().join(" ");
+
+const ACCOUNT_WORD = /\b(?:account|acct|individual|joint|trust|jtwros|ira|roth|brokerage)\b[\s.:#(-]*(?:(?:number|no|num)\b[\s.:#(]*)?/i;
+const JUST_BEFORE = new RegExp(`${ACCOUNT_WORD.source}$`, "i");
+const SOMETHING_ELSE = /\b(?:clients?|customers?|households?|relationship|member|user|advisor|phone|tel|telephone|call|fax|questions?|ssn|social|tax id|zip)\b/i;
+const PHONE = /^(?:1[- ])?(?:\d{3}[- ])?\d{3}[- ]\d{4}$|^1?[2-9]\d{9}$/;
+/** An account number in the lines above a table. It has to stand right after a word like "account", and not look like a phone number. */
+export function numberAbove(lines: readonly string[]): string | null {
+  const found = lines.map((line) => line.replace(DATES, " ")).flatMap((line) => {
+    const fits = (word: RegExp) => (m: RegExpExecArray) => numberIn(m[0]) && !SOMETHING_ELSE.test(line.slice(0, m.index)) && word.test(line.slice(0, m.index)) && !PHONE.test(m[0].trim());
+    const endings = [...line.matchAll(ENDING)].filter(fits(ACCOUNT_WORD));
+    return endings.length ? endings : [...line.matchAll(NUMBER)].filter(fits(JUST_BEFORE));
+  });
+  const different = uniqBy(found.map((m) => m[0]), (text) => idOf(numberIn(text)!));
+  return different.length === 1 ? different[0] : null;
+}
+
+/** What stands around a list. Two lists differ when any of these differ, but not when one of them is missing. */
+export interface Label {
+  number: Shown | null;
+  /** The words in the row, with those above the table if the number is there. */
+  beside: string;
+  /** Whoever the file was made for, and the household of the row, if it says so. */
+  holder: string;
+  household: string;
+  /** All of the words, in the row and above the table. The end of a number needs them to agree too. */
+  all: string;
+  /** All of it with every number, to know a copy by. */
+  exact: string;
+}
+const HOLDER = /\b(?:prepared for\b|(?:client|customer|owner|investor|name)(?: name)?(?=\s*:))[\s:]*([^,;|\d\n]+)/gi;
+export function labelOf(named: string, household: string, inRow: string, above: string, fromAbove: string | null): Label {
+  const plain = above.replace(DATES, " ");
+  const everything = `${plain} ${household} ${named}`;
+  return {
+    number: numberIn(inRow) ?? (fromAbove ? numberIn(fromAbove) : null),
+    beside: inOrder(wordsOf(numberIn(inRow) || !fromAbove ? named : `${plain} ${named}`)),
+    holder: inOrder([...above.matchAll(HOLDER)].flatMap((m) => wordsOf(m[1]))),
+    household: inOrder(wordsOf(household)),
+    all: inOrder(wordsOf(everything)),
+    exact: wordsOf(everything, true).join(" "),
+  };
+}

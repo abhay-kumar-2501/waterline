@@ -4,7 +4,7 @@ import { readStatement } from "../app/privacy/statement-file.ts";
 import { parseCsv } from "../app/privacy/csv.ts";
 import { fromFile, startFor } from "../app/tool/client.ts";
 import { chancesOf, HOW_LISTED, rowsFor } from "../app/tool/chances.ts";
-import { readingNotes, warnings } from "../app/tool/reading.ts";
+import { countedAccounts, warnings } from "../app/tool/reading.ts";
 import { checks, saleOf } from "../app/tool/sale.ts";
 import { SAMPLES } from "../app/tool/store.ts";
 import { households } from "../app/data/samples.ts";
@@ -53,6 +53,6 @@ describe("the page about a client", () => {
     const [warning] = warnings(client);
     expect(warning).toContain("may show the same account");
     expect(checks(client, work, saleOf(client, work)).find((c) => c.about === "Other accounts")!.text).toContain(warning);
-    expect(readingNotes(statement, client.file!.findings).find((n) => n.about === "Assumed")!.text).toContain("Two accounts did not say what kind they are, and count as ordinary ones.");
+    expect(countedAccounts(statement).map((a) => a.text)).toEqual(["Of no stated kind, so it counts as taxable, from an unknown day: one holding, $3,540 in all.", "Of no stated kind, so it counts as taxable, from an unknown day: two holdings, $4,970 in all."]);
   });
 });
