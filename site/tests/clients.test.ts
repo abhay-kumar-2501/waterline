@@ -45,14 +45,14 @@ describe("the page about a client", () => {
     }
     expect(sampleClients().map(check).filter((f) => f.interest)).not.toHaveLength(0);
   });
-  it("warns about files it cannot tell apart, on the page about losses as well", () => {
+  it("warns about files it cannot tell apart, once on each page", () => {
     const table = (line: string) => ({ rows: parseCsv(`Symbol,Quantity,Cost Basis,Date Acquired,Market Value\n${line}`) });
     const statement = readStatement([table("NKE,100,14000,12/31/2021,3540"), table("NKE,100,14000,12/31/2021,3540\nPFE,50,2500,03/31/2022,1430")]);
     const client = fromFile(statement, "file-1", "Your file");
     const work = startFor(client);
-    const [warning] = warnings(client);
-    expect(warning).toContain("may show the same account");
-    expect(checks(client, work, saleOf(client, work)).find((c) => c.about === "Other accounts")!.text).toContain(warning);
+    // Every page shows these under its headline.
+    expect(warnings(client)).toEqual([expect.stringContaining("may show the same account")]);
+    expect(checks(client, work, saleOf(client, work)).map((c) => c.text).join(" ")).not.toContain("may show the same account");
     expect(countedAccounts(statement).map((a) => a.text)).toEqual(["Of no stated kind, so it counts as taxable, from an unknown day: one holding, $3,540 in all.", "Of no stated kind, so it counts as taxable, from an unknown day: two holdings, $4,970 in all."]);
   });
 });

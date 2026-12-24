@@ -98,6 +98,9 @@ describe("150 sample clients", () => {
     const known = findings.filter((f) => f.sample.known);
     expect(known.map((f) => [f.saved, f.interest, f.kept, f.gain, f.sales.length])).toEqual([[12_834_28, 5_754_37, 4_154_65, 16_988_93, 10]]);
   });
+  it("have as many tax bills as the page about tax losses says", () => {
+    expect([CLIENTS, CLIENTS * BILLS_EACH, sum(findings.map((f) => f.agree))]).toEqual([150, 600, 600]);
+  });
   it("have prices for everything they own", () => {
     for (const h of all) for (const l of h.lots) expect(TICKERS.includes(l.ticker) && l.cost > 0 && l.shares > 0).toBe(true);
     expect(purchases).toBe(all.reduce((n, h) => n + h.lots.length, 0));

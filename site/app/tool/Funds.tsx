@@ -65,7 +65,7 @@ export default function Funds() {
 function answer({ owned, wealth }: Opened, holdings: number, cash: number): string {
   if (!holdings) return cash > 0 ? "Only cash, and no company in it" : "There are no holdings to look into";
   if (!owned.length) return "No report shows what is inside these holdings";
-  return `The largest company in it is ${companyName(owned[0].company)}, at ${least(owned[0].total / wealth, 1)} of everything`;
+  return `The largest company in this portfolio is ${companyName(owned[0].company)}, at ${least(owned[0].total / wealth, 1)} of everything`;
 }
 
 /** What stays closed, and whose report stands in for whose. */

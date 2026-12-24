@@ -130,6 +130,5 @@ export function readingNotes(s: Statement, f: Findings): { about: string; text: 
 /** What a file cannot show about blocked losses, however well it was read. */
 export function unseen(s: Statement, cash: number): string {
   const options = s.skipped.has("option") ? "An option to buy the same stock can block a loss too, and the options in the file were not looked at. " : "";
-  const open = s.unclear.map((u) => `${UNCLEAR[u]} `).join("");
-  return `${open}${options}No file shows purchases still to come, such as reinvested dividends, or an account that is missing from it, such as a spouse's. Nor does it say what was a gift, and for a gift the loss can be smaller than shown.${cash < 0 ? ` The account owes ${dollars(-cash)}.` : ""}`;
+  return `${options}No file shows purchases still to come, such as reinvested dividends, or an account that is missing from it, such as a spouse's. Nor does it say what was a gift, and for a gift the loss can be smaller than shown.${cash < 0 ? ` The account owes ${dollars(-cash)}.` : ""}`;
 }

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { choose, FILING, start, useChoices, type Choices } from "../choices.ts";
 import { OwedLater } from "../charts/OwedLater.tsx";
 import { TaxChart } from "../charts/TaxChart.tsx";
@@ -6,12 +7,13 @@ import { LOTS, RECENT, REINVESTED, worthToday } from "../data/example.ts";
 import { SWAPS } from "../data/swaps.ts";
 import { color } from "../design.ts";
 import { isTradingDay, moveTo, type Day } from "../engine/dates.ts";
+import { sum } from "../engine/exact.ts";
 import { extraLater, freeProfit, harvest, owedLater, whyMore, type Harvest } from "../engine/harvest.ts";
 import { LAW, LOSS_LIMIT } from "../engine/law.ts";
 import type { Lot, Purchase } from "../engine/lots.ts";
 import { nameOf } from "../engine/market.ts";
 import type { Return } from "../engine/tax.ts";
-import { capital, dollars, dollarsAndCents, inWords, list, longDate, monthDay, percent, plural, shares, shortDate, uncapital } from "../format.ts";
+import { capital, count, dollars, dollarsAndCents, inWords, list, longDate, monthDay, percent, plural, shares, shortDate, uncapital } from "../format.ts";
 import { Choice } from "../ui/Choice.tsx";
 import { Figure } from "../ui/Figure.tsx";
 import { Num } from "../ui/Num.tsx";
@@ -204,6 +206,7 @@ export default function TaxLosses() {
       </Section>
 
       {h.sold.length > 0 && <Later h={h} year={year} clean={harvest(year, h.sold.map((s) => s.lot), sellOn, [])} />}
+      <Twice />
     </Page>
   );
 }
@@ -302,6 +305,57 @@ function Later({ h, year, clean }: { h: Harvest; year: Return; clean: Harvest })
         </Figure>
       </Split>
     </Section>
+  );
+}
+
+/** What came of working out the bills again. */
+interface Checked {
+  bills: number;
+  agree: number;
+  milliseconds: number;
+}
+/** The invented returns are the tool's sample clients. They are only fetched when somebody asks. */
+async function checkBills(): Promise<Checked> {
+  const [{ sampleClients }, { BILLS_EACH, scan }] = await Promise.all([import("../data/samples.ts"), import("../engine/scan.ts")]);
+  const { findings, milliseconds } = scan(sampleClients());
+  return { bills: BILLS_EACH * findings.length, agree: sum(findings, (f) => f.agree), milliseconds };
+}
+
+/** Why the numbers can be trusted. A test makes sure that all 600 bills agree. */
+function Twice() {
+  const [said, setSaid] = useState("");
+  const run = () =>
+    checkBills().then(
+      ({ bills, agree, milliseconds }) => setSaid(`Worked out ${count(bills)} bills both ways in ${(Math.max(1, milliseconds) / 1000).toFixed(3)} seconds. ${agree === bills ? "All of them" : `${count(agree)} of them`} agree.`),
+      () => setSaid("The invented returns could not be loaded. Check the connection and try again."),
+    );
+  return (
+    <Section
+      title="Every tax bill is worked out twice"
+      text={
+        <>
+          <p>
+            One way follows the official worksheets line by line. The other stacks up the year's income, cuts it wherever a rate changes and
+            adds the pieces. To compare the two, 150 invented tax returns get four bills each: for the year as it stands, after
+            their losses are sold, and with a year's interest on their cash, once from an account and once from Treasury bills. All 600 agree to the
+            cent.
+          </p>
+          <p>
+            <button type="button" onClick={() => void run()} className="text-small font-semibold text-buoy underline decoration-2 underline-offset-[5px] hover:bg-blush">
+              Work them out again
+            </button>{" "}
+            <span role="status" className="ml-1.5 text-small text-slate">
+              {said}
+            </span>
+          </p>
+          <p>
+            A third program, written separately and from the text of the law itself, has checked 600,000 invented cases and 2,121 versions of the
+            plan on the Big moves page. <span className="whitespace-nowrap">Tax-Calculator</span>, a free program that researchers use to
+            study federal taxes, has checked 240,000 of those cases too. No bill differed by a cent.
+          </p>
+        </>
+      }
+    />
   );
 }
 

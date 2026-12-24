@@ -17,7 +17,7 @@ import { Swatch } from "../ui/Swatch.tsx";
 import { Table } from "../ui/Table.tsx";
 import { Trades } from "../ui/Trades.tsx";
 import { holdingsOf, planInput, planYears, worthIn, type Client } from "./client.ts";
-import { Field, Fields, Filing, Money, MOST, roundNumbers } from "./Fields.tsx";
+import { Field, Fields, Money, MOST, TaxYear } from "./Fields.tsx";
 import { orders } from "./orders.ts";
 import { priceDays } from "./reading.ts";
 import { useDesk } from "./store.ts";
@@ -94,15 +94,12 @@ function Planned({ wanted }: { wanted: PlanInput }) {
               </Field>
             </Fields>
             {taxed && (
-              <Fields title="Income" note={roundNumbers(client, year)}>
-                <Filing year={year} setYear={setYear} />
-                <Money name="Wages and pensions" value={year.wages} onChange={(wages) => setYear({ wages })} max={MOST.income} />
+              <TaxYear client={client} year={year} setYear={setYear} title="Tax year">
                 <Field name="Wages stop after">
                   <Num label="Last year with these wages" value={move.lastWages} onChange={(lastWages) => setMove({ lastWages })} min={first} max={last} step={1} bigStep={1} format={String} typed={false} />
                 </Field>
                 <Money name="Pension after that" value={move.pension} onChange={(pension) => setMove({ pension })} max={MOST.income} />
-                <Money name="Long-term profit taken so far" value={year.long} onChange={(long) => setYear({ long })} min={-MOST.profit} max={MOST.profit} />
-              </Fields>
+              </TaxYear>
             )}
             {plan && said}
           </>

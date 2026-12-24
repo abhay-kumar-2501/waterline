@@ -32,9 +32,8 @@ export default function Losses() {
         <p className="mt-4 max-w-measure text-body-phone sm:text-body">{empty.instead}</p>
       </Bench>
     );
-  const notes = checks(client, work, h);
   return (
-    <Bench place="tool-losses" answer={answer(h, all.length, tax)} notes={notes.map((n) => n.text).join(" ")}>
+    <Bench place="tool-losses" answer={answer(h, all.length, tax)}>
       <Work
         fields={
           <>
@@ -83,7 +82,7 @@ export default function Losses() {
       )}
       <Part title={h.sold.length ? "Before you sell" : "Worth knowing"}>
         <div className="max-w-[860px] text-small">
-          <Terms items={notes} />
+          <Terms items={checks(client, work, h)} />
         </div>
       </Part>
     </Bench>

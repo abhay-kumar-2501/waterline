@@ -94,8 +94,8 @@ export default function Tool({ place }: { place: ToolPlace }) {
   );
 }
 
-/** One page of the tool: its name, its answer in a line, what makes the answer uncertain unless the page says it in its `notes`, and then the work. */
-export function Bench({ place, answer, notes = "", children }: { place: ToolPlace; answer: ReactNode; notes?: string; children: ReactNode }) {
+/** One page of the tool: its name, its answer in a line, what makes the answer uncertain, and then the work. */
+export function Bench({ place, answer, children }: { place: ToolPlace; answer: ReactNode; children: ReactNode }) {
   const { name } = TOOL.find((t) => t.id === place)!;
   const heading = useArrival<HTMLHeadingElement>(`${name} | Waterline tool`);
   const { client } = useDesk();
@@ -106,13 +106,11 @@ export function Bench({ place, answer, notes = "", children }: { place: ToolPlac
       </h1>
       {/* The page about the client shows them itself. */}
       {place !== "tool" &&
-        warnings(client)
-          .filter((text) => !notes.includes(text))
-          .map((text) => (
-            <p key={text} className="mt-4 max-w-measure text-small">
-              {text}
-            </p>
-          ))}
+        warnings(client).map((text) => (
+          <p key={text} className="mt-4 max-w-measure text-small">
+            {text}
+          </p>
+        ))}
       {children}
     </article>
   );

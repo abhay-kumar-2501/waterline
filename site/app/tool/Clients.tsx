@@ -10,7 +10,7 @@ import { sum } from "../engine/exact.ts";
 import type { Status } from "../engine/law.ts";
 import { worthOf } from "../engine/lots.ts";
 import { nameOf, TODAY } from "../engine/market.ts";
-import { BILLS_EACH, enough, scan, type Finding, type Sale, type Scan } from "../engine/scan.ts";
+import { enough, scan, type Finding, type Sale } from "../engine/scan.ts";
 import { capital, count, dollars, inWords, list, percent, plural, shortDate, shortMonthDay, uncapital } from "../format.ts";
 import { bringUp } from "../ui/bringUp.ts";
 import { Choice } from "../ui/Choice.tsx";
@@ -60,8 +60,7 @@ export default function Clients() {
           </section>
         )}
       </Work>
-      <Samples />
-      <Twice />
+      {read ? <SamplesOnDemand id={client.id} /> : <Samples />}
     </Bench>
   );
 }
@@ -118,8 +117,6 @@ const FILLS = { saved: color.sand, kept: color.dune };
 const LEAST = { min: 0, max: 25_000_00, step: 500_00 };
 const FEW = 12;
 
-const all = sampleClients();
-const seconds = (ms: number) => (Math.max(1, ms) / 1000).toFixed(3);
 /** Two amounts added after rounding each to whole dollars, so that a row adds up to what it shows. */
 const together = (a: number, b: number) => dollars(100 * (Math.round(a / 100) + Math.round(b / 100)));
 
@@ -129,18 +126,34 @@ interface Listing {
   least: number;
   open: string | null;
   everyRow: boolean;
-  result: Scan | null;
-  again: boolean;
+  /** The file next to which the list was asked for. */
+  shownFor: string | null;
 }
-const useListing = create<Listing>()(() => ({ by: "gain", least: 5_000_00, open: null, everyRow: false, result: null, again: false }));
+const useListing = create<Listing>()(() => ({ by: "gain", least: 5_000_00, open: null, everyRow: false, shownFor: null }));
 const change = useListing.setState;
-let first: Scan | undefined;
-const useScan = (): Scan => useListing((s) => s.result) ?? (first ??= scan(all));
+let scanned: Finding[] | undefined;
+/** Worked out when the list is first seen. */
+const findingsOfAll = (): Finding[] => (scanned ??= scan(sampleClients()).findings);
 
 const nameFor = (f: Finding) => (f.sample.known ? "The example portfolio" : `Client ${f.sample.code}`);
 
+/** Whoever works on a file of their own does not need the sample clients, but can still get to them. */
+function SamplesOnDemand({ id }: { id: string }) {
+  const shown = useListing((s) => s.shownFor === id);
+  return (
+    <>
+      <p className="mt-14 text-small">
+        <button type="button" className={link} aria-expanded={shown} onClick={() => change({ shownFor: shown ? null : id })}>
+          {shown ? "Hide" : "Show"} the sample clients
+        </button>
+      </p>
+      {shown && <Samples />}
+    </>
+  );
+}
+
 function Samples() {
-  const { findings } = useScan();
+  const findings = findingsOfAll();
   const { by, least, open, everyRow } = useListing();
   const sorted = useMemo(() => [...findings].sort((a, b) => b[by] - a[by]), [findings, by]);
   const listed = useMemo(() => sorted.filter((f) => f[by] >= least), [sorted, by, least]);
@@ -313,33 +326,4 @@ function justAsWell(f: Finding, few: ReturnType<typeof enough>, others: number):
   const rest = others > 1 ? `the other ${inWords(others)}` : "the last";
   if (f.saved - few.saved >= 1_00) return `${first} ${dollars(few.saved)}, so ${rest} ${others > 1 ? "add" : "adds"} only ${dollars(f.saved - few.saved)} this year.`;
   return `${first} as much${f.after.carryShort + f.after.carryLong > 0 ? `, and ${rest} would only add losses for later years` : ""}.`;
-}
-
-function Twice() {
-  const { findings, milliseconds, purchases } = useScan();
-  const again = useListing((s) => s.again);
-  const agree = sum(findings, (f) => f.agree);
-  const bills = BILLS_EACH * CLIENTS;
-  return (
-    <Part title="Every tax bill is worked out twice">
-      <div className="max-w-measure space-y-3 text-small">
-        <p>
-          One way follows the official worksheets line by line. The other stacks up the year's income, cuts it wherever a rate changes and adds the pieces. Each of the{" "}
-          {CLIENTS} sample clients gets {inWords(BILLS_EACH)} bills: for the year as it stands, after the sales, with a year of the account's interest and with that of Treasury bills.{" "}
-          {agree === bills ? `All ${count(bills)}` : `${count(agree)} of ${count(bills)}`} agree to the cent.
-        </p>
-        <p>
-          <button type="button" className={link} onClick={() => change({ result: scan(all), again: true })}>
-            Run it again
-          </button>{" "}
-          <span role="status">{again && `Checked ${count(purchases)} purchases in ${seconds(milliseconds)} seconds. ${count(agree)} of ${count(bills)} agree.`}</span>
-        </p>
-        <p>
-          A third program, written separately and from the text of the law itself, has checked 600,000 invented cases and 2,121 versions of the plan on Big moves.{" "}
-          <span className="whitespace-nowrap">Tax-Calculator</span>, a free program that researchers use to study federal taxes, has checked 240,000 of those cases too. No
-          bill differed by a cent.
-        </p>
-      </div>
-    </Part>
-  );
 }

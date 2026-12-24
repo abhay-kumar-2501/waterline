@@ -155,7 +155,7 @@ export function readStatement(files: readonly { rows: Rows; name?: string }[]): 
     read.push(found.lists.map((l) => ({ ...l, pages: l.pages.map((p) => ({ ...p, day: p.day ?? asOf })) })));
   }
   if (out.unread === files.length)
-    throw new Unreadable("No table of investments was found here. The file needs a heading for the symbol and one for the number of shares, and files from a bank have neither. For savings, the Idle cash page works with any balance.");
+    throw new Unreadable("No table of investments was found here. The file needs a heading for the symbol and one for the number of shares, and files from a bank have neither. For savings, the Cash page works with any balance.");
   const { accounts, unclear } = accountsOf(read);
   for (const [account, { kind, page, bought, older, undated, copies, byEnding }] of accounts.entries()) {
     out.accounts.push({ kind, cash: page?.cash ?? 0 });

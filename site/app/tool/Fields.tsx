@@ -41,26 +41,27 @@ const FILERS: readonly { value: Status; name: string }[] = [
   { value: "single", name: "Single" },
   { value: "head", name: "Single parent" },
 ];
-export const Filing = ({ year, setYear }: { year: Return; setYear: (part: Partial<Return>) => void }) => (
+const Filing = ({ year, setYear }: { year: Return; setYear: (part: Partial<Return>) => void }) => (
   <Field name="Files as">
     <Choice label="Filing status" value={year.status} onChange={(status) => setYear({ status })} options={FILERS} />
   </Field>
 );
 
 /** What a file cannot know has to be entered, and until then every result rests on round numbers. */
-export const roundNumbers = (client: Client, year: Return): string | undefined =>
+const roundNumbers = (client: Client, year: Return): string | undefined =>
   client.file && isEqual(year, client.year) ? "The file says nothing about income. These are round numbers to start from, so enter the client's own." : undefined;
 
 /** The most that can be entered for a year, in either direction. */
 export const MOST = { income: 3_000_000_00, profit: 5_000_000_00 };
 
-/** A year's income and what was sold in it so far: everything the federal tax needs. */
-export function TaxYear({ client, year, setYear, title }: { client: Client; year: Return; setYear: (part: Partial<Return>) => void; title: string }) {
+/** A year's income and what was sold in it so far: everything the federal tax needs. What else there is to say about the wages goes below them. */
+export function TaxYear({ client, year, setYear, title, children }: { client: Client; year: Return; setYear: (part: Partial<Return>) => void; title: string; children?: ReactNode }) {
   const low = year.dividends ? year.qualified / year.dividends : client.year.dividends ? client.year.qualified / client.year.dividends : 1;
   return (
     <Fields title={title} note={roundNumbers(client, year)}>
       <Filing year={year} setYear={setYear} />
       <Money name="Wages and pensions" value={year.wages} onChange={(wages) => setYear({ wages })} max={MOST.income} />
+      {children}
       <Money name="Interest" value={year.interest} onChange={(interest) => setYear({ interest })} max={MOST.income} step={100_00} />
       <Money name="Dividends" value={year.dividends} onChange={(dividends) => setYear({ dividends, qualified: Math.round(dividends * low) })} max={MOST.income} step={100_00} />
       <Money name="Of those, taxed like profit" value={year.qualified} onChange={(q) => setYear({ qualified: Math.min(q, year.dividends) })} max={year.dividends || 100_00} step={100_00} />
