@@ -1,9 +1,8 @@
-/** Every purchase of every household against today's prices, the wash-sale rule and their own tax return. */
+/** Every purchase of every sample client against today's prices, the wash-sale rule and the client's own tax return. */
 import type { Household } from "../data/samples.ts";
 import { WORTH_MOVING, yearAhead } from "./cash.ts";
 import { longTermFrom, type Day } from "./dates.ts";
 import { sum } from "./exact.ts";
-import { LOSS_LIMIT } from "./law.ts";
 import { byTerm, clearDay, sell, worthOf, type Lot } from "./lots.ts";
 import { TODAY } from "./market.ts";
 import { taxFromSlices } from "./slices.ts";
@@ -12,7 +11,7 @@ import { taxReturn, type Return, type Tax } from "./tax.ts";
 export interface Sale {
   lot: Lot;
   loss: number;
-  /** The first day on which nothing they have bought so far blocks the loss. */
+  /** The first day on which nothing bought so far blocks the loss. */
   on: Day;
 }
 export interface Finding {
@@ -32,12 +31,12 @@ export interface Finding {
   waiting: number;
   /** The first day on which one of them can be sold with its whole loss. */
   first: Day;
-  /** Profit they could still take this year at the 0% rate, because their income is low. */
+  /** Long-term profit that could still be taken this year at the 0% rate, because the income is low. */
   free: number;
   /** Each bill worked out a second way: as things are, after the sales, and with the interest. How many of them agree? */
   agree: number;
 }
-/** Tax bills behind each family's figures. */
+/** Tax bills behind each client's figures. */
 export const BILLS_EACH = 3;
 
 export function check(household: Household): Finding {
@@ -65,14 +64,14 @@ export function check(household: Household): Finding {
     gain: saved + kept,
     waiting: sales.filter((s) => s.on > TODAY).length,
     first: Math.min(...sales.map((s) => s.on)),
-    free: freeProfit(year, before, sum(lots.filter((l) => TODAY >= longTermFrom(l.bought)), (l) => Math.max(0, worthOf(l) - l.cost))),
+    free: untaxedProfit(year, lots, TODAY),
     agree: Number(same(year, before)) + Number(same(then, less)) + Number(same(richer, paid)),
   };
 }
 
 const same = (r: Return, t: Tax): boolean => taxFromSlices(r) === t.total;
 
-/** A family's year after some of these sales, each on its own day. */
+/** A client's year after some of these sales, each on its own day. */
 function after({ year, recent }: Household, sales: readonly Sale[]): Return {
   const { short, long } = byTerm(sales.flatMap((s) => sell([s.lot], s.on, recent)));
   return { ...year, short: year.short + short, long: year.long + long };
@@ -87,13 +86,18 @@ export function enough({ household, sales, before, saved }: Finding): { sales: n
   return { sales: sales.length, saved };
 }
 
+/** Profit in purchases that count as long-term on this day. */
+export const longProfit = (lots: readonly Lot[], on: Day): number => sum(lots.filter((l) => on >= longTermFrom(l.bought)), (l) => Math.max(0, worthOf(l) - l.cost));
+
 /**
- * The most long-term profit, up to what they have, that leaves this year's tax exactly as it is. Profit that would only
+ * The most long-term profit, up to what there is, that leaves this year's tax exactly as it is. Profit that would only
  * be covered by losses does not count, since those losses could be used later.
  */
-function freeProfit(year: Return, before: Tax, most: number): number {
-  if (year.short < 0 || year.long < 0 || year.carriedShort || year.carriedLong) return 0;
-  const isFree = (profit: number) => taxReturn({ ...year, long: year.long + profit }).total === before.total;
+export function untaxedProfit(year: Return, lots: readonly Lot[], on: Day): number {
+  if (hasLosses(year)) return 0;
+  const most = longProfit(lots, on);
+  const before = taxReturn(year).total;
+  const isFree = (profit: number) => taxReturn({ ...year, long: year.long + profit }).total === before;
   if (!most || !isFree(Math.min(most, 100_00))) return 0;
   if (isFree(most)) return most;
   let [low, high] = [0, most];
@@ -104,15 +108,8 @@ function freeProfit(year: Return, before: Tax, most: number): number {
   }
   return low;
 }
-
-/** Why another loss saves a family nothing this year: no tax is due, its losses already cancel all they can, or the profit is taxed at 0%. */
-export function whyNothing({ before }: Finding): "untaxed" | "enough" | "free" {
-  if (before.total === 0) return "untaxed";
-  return before.againstIncome === LOSS_LIMIT * 100 ? "enough" : "free";
-}
-
-/** What selling at a long-term loss of this size would take off a family's tax this year. */
-export const savedBy = ({ household: { year }, before }: Finding, loss: number): number => before.total - taxReturn({ ...year, long: year.long - loss }).total;
+/** Whether a year already has losses that would cancel new profit first. */
+export const hasLosses = (year: Return): boolean => year.short < 0 || year.long < 0 || year.carriedShort > 0 || year.carriedLong > 0;
 
 export interface Scan {
   findings: Finding[];

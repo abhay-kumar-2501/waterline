@@ -12,7 +12,7 @@ import { generator } from "../random.ts";
 import { CASH, CASH_RATE, LOTS, RECENT, YEAR } from "./example.ts";
 import { SWAPS } from "./swaps.ts";
 
-export const FAMILIES = 150;
+export const CLIENTS = 150;
 /** Where the example sits among them. */
 const KNOWN = 58;
 
@@ -88,7 +88,7 @@ export function households(): Household[] {
     return { code: code(), known: false, year, lots, recent, cash, rate: pick(RATES) };
   };
 
-  return Array.from({ length: FAMILIES }, (_, i) =>
+  return Array.from({ length: CLIENTS }, (_, i) =>
     i === KNOWN ? { code: code(), known: true, year: YEAR, lots: LOTS, recent: RECENT, cash: CASH, rate: CASH_RATE } : invent(),
   );
 }
