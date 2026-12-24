@@ -11,7 +11,6 @@ import { sum } from "../engine/exact.ts";
 import type { Status } from "../engine/law.ts";
 import { worthOf } from "../engine/lots.ts";
 import { nameOf, TODAY } from "../engine/market.ts";
-import type { Return } from "../engine/tax.ts";
 import { enough, scan, type Finding, type Sale } from "../engine/scan.ts";
 import { capital, count, dollars, inWords, list, percent, plural, shortDate, shortMonthDay, uncapital } from "../format.ts";
 import { bringUp } from "../ui/bringUp.ts";
@@ -24,7 +23,7 @@ import { Swatch } from "../ui/Swatch.tsx";
 import { Table } from "../ui/Table.tsx";
 import { Facts } from "../ui/Tip.tsx";
 import { answer, chancesOf, HOW_LISTED, rowsFor, some, type Row } from "./chances.ts";
-import { total, type Client } from "./client.ts";
+import { total, type Client, type Work as Settings } from "./client.ts";
 import { Field, Fields } from "./Fields.tsx";
 import { Opener, switchTo } from "./Opener.tsx";
 import { countedAccounts, nothingFound, readingNotes, warnings } from "./reading.ts";
@@ -47,7 +46,7 @@ export default function Clients() {
         </p>
       ))}
       <Work fields={<Opener files={files} current={client.id} />}>
-        <ToDo rows={rowsFor(client, work, chances)} note={assumed(client, work.year)} />
+        <ToDo rows={rowsFor(client, work, chances)} note={assumed(client, work)} />
         <Accounts client={client} />
         {counted.length > 0 && (
           <section className="text-small">
@@ -68,16 +67,20 @@ export default function Clients() {
 }
 
 /** A file does not say what its owner earns, and the tax on everything depends on it. */
-const assumed = (client: Client, year: Return): ReactNode =>
-  client.file && isEqual(year, client.year) ? (
+function assumed(client: Client, { year, cash }: Settings): ReactNode {
+  // The first page that asks for the income of this client. Without anything taxable none does, and it changes nothing.
+  const page = client.file && !nothingFound(client.file.statement, client.file.findings) ? "tool-losses" : cash.amount > 0 ? "tool-cash" : undefined;
+  if (!client.file || !page || !isEqual(year, client.year)) return undefined;
+  return (
     <>
       The file says nothing about income. Until you{" "}
-      <a href="#tool-losses" className={link}>
+      <a href={`#${page}`} className={link}>
         enter it
       </a>
       , these amounts are for a married couple with {dollars(year.wages)} of wages and no other income.
     </>
-  ) : undefined;
+  );
+}
 
 const none = <span className="text-slate">none</span>;
 const ToDo = ({ rows, note }: { rows: readonly Row[]; note?: ReactNode }) => (
