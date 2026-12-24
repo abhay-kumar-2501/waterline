@@ -87,7 +87,7 @@ describe("large holdings and large files", () => {
     expect(first.placed).toBeGreaterThan(0.5);
   });
   it.each([
-  // Two to six seconds on a computer with nothing else to do. The machine that runs the tests may be slower and busy.
+    // Two to six seconds on a computer with nothing else to do. The machine that runs the tests may be slower and busy.
     ["300", largeFile(300, 30, generator(1)), 20_000],
     ["5,000", largeFile(5_000, 40, generator(5)), 45_000],
   ])("plans %s purchases in seconds", (_, csv, most) => {
@@ -253,6 +253,15 @@ describe("moving everything at once", () => {
     const bought = "8765-4321,Roth IRA,NKE,500,45000,12/10/2026,40000\n";
     expect(allAtOnce(asked(apple + nike + bought, 5_000_00))).toBe(allAtOnce(asked(apple, 5_000_00)));
     expect(allAtOnce(asked(apple + nike, 5_000_00))).toBeLessThan(allAtOnce(asked(apple, 5_000_00)));
+  });
+  it("matches a blocked loss to the shares that were bought first, also when purchases are put together", () => {
+    // Twelve small purchases, the first of them far dearer. The retirement account bought as many shares as that one has.
+    const rows = Array.from({ length: 12 }, (_, i) => `1234-5678,Individual,NKE,10,${i ? 900 : 20_000},0${1 + (i % 9)}/${10 + i}/202${i < 9 ? 1 : 2},800\n`).join("");
+    const bought = "8765-4321,Roth IRA,NKE,10,800,12/10/2026,800\n";
+    const without = rows.slice(rows.indexOf("\n") + 1);
+    const input = asked(apple + rows + bought, 5_000_00);
+    expect(input.lots.some((l) => l.of)).toBe(true);
+    expect(allAtOnce(input)).toBe(allAtOnce(asked(apple + without, 5_000_00)));
   });
   it("gets nothing for a loss in a fund on the index that is bought the same day", () => {
     const most = "1234-5678,Individual,VOO,500,200000,03/01/2020,300000\n";

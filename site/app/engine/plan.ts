@@ -15,6 +15,9 @@ import { groupOf } from "./same.ts";
 import { LOSS_LIMIT } from "./law.ts";
 import { taxReturn, type Return, type Tax } from "./tax.ts";
 
+/** The error when no plan was found that keeps every promise. Any other means that the solver itself broke off. */
+export const NO_PLAN = "No plan was found.";
+
 export interface PlanInput {
   /** Purchases in accounts that are taxed. One marked `whole` stands for many small ones, those in `of`, and is sold at once or not at all. */
   lots: readonly (Lot & { whole?: boolean; parts?: number; of?: readonly Lot[] })[];
@@ -481,7 +484,7 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
     // No bound can be above a real plan either.
     if (over < 0) return found.bound > found.score + 100_00 ? { ...found, bound: found.loosest } : found;
     // A profit is taxed at 15% or more there. If that does not settle it soon, the year does without any, and then every year does.
-    if (attempt > 16) throw new Error("No plan was found.");
+    if (attempt > 16) throw new Error(NO_PLAN);
     if (attempt > 14) trim.fill(Infinity);
     trim[over] = attempt++ > 12 ? Infinity : trim[over] + Math.max(100, 8 * excess[over]);
   }
@@ -750,10 +753,16 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
         matrix: { format: "csr", numRows: m.rowLower.length, numCols: m.cost.length, starts: m.starts, indices: m.at, values: m.values },
       },
       (solver) => {
-        // The solver's presolve now and then calls a possible step impossible, or gives up, so it gets a second try without it.
+        // The solver's presolve now and then calls a possible step impossible, or gives up, so it gets a second try without it. In a very
+        // large portfolio that can break down as well, so there is a third, with time to finish and a little less strict about what is whole.
+        const tries = [
+          { presolve: "choose", patience: 0.1, exact: 1e-9 },
+          { presolve: "off", patience: size > 400 ? 0.5 : 2, exact: 1e-9 },
+          { presolve: "choose", patience: 2, exact: 1e-7 },
+        ];
         const run = (): Float64Array => {
-          for (const presolve of ["choose", "off"]) {
-            solver.options.set({ presolve });
+          for (const { presolve, patience, exact } of tries) {
+            solver.options.set({ presolve, mip_feasibility_tolerance: exact });
             try {
               let asked = 0;
               solver.run({
@@ -764,18 +773,17 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
                   const early = size > 100 && best - bound < GOOD * Math.abs(best) && (asked > ROUNDS || data.mip_total_lp_iterations! > work);
                   // Simplifying the model first can leave the solver searching for any answer at all, so then it soon starts again without.
                   const spent = Math.max(Number(data.mip_total_lp_iterations) / longest, Number(data.mip_node_count) / branches);
-                  if (early || spent > (best < INF ? 1 : presolve === "off" ? 2 : 0.1)) interrupt();
+                  if (early || spent > (best < INF ? 1 : patience)) interrupt();
                 },
               });
-            } catch (e) {
-              if (presolve === "off") throw e;
+            } catch {
               continue;
             }
             if (Number(solver.info.get("primal_solution_status")) === 2) return Float64Array.from(solver.getSolution().colValue);
           }
-          throw new Error("No plan was found.");
+          throw new Error(NO_PLAN);
         };
-        solver.options.set({ output_flag: false, mip_rel_gap: 1e-5, mip_feasibility_tolerance: 1e-9 });
+        solver.options.set({ output_flag: false, mip_rel_gap: 1e-5, ...(size > 400 && { mip_max_nodes: 1_000 }) });
 
         // First with fractions of a share and trades of any size. No real plan can beat this one, so it proves the bound.
         // A year nets its gains against its losses. That yes-or-no choice is only enforced where a year needs it.
@@ -917,7 +925,7 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
             }
             // Leaving the year as it is always fits.
             if (found === Infinity) stay(idle);
-            if (found === Infinity) throw new Error("No plan was found.");
+            if (found === Infinity) throw new Error(NO_PLAN);
             // From here on the year is what its trades make of it, a hair over a line or not.
             for (const p of mix.pieces) solver.changeRowBounds(p.row, -INF, INF);
             solver.changeColBounds(mix.short, 0, INF);
@@ -1037,9 +1045,11 @@ export function atOnceIn(input: PlanInput): Tax {
   const wanted = new Set(Object.keys(input.goal).map(groupOf));
   const lots = input.lots.map((l) => ({ ...l, worth: worthIn(input, l.ticker, l.shares) }));
   const leaves = lots.filter((l) => !(l.ticker in input.goal) && (!(jobOf(input, l.ticker) in input.goal) || (l.worth < l.cost && !wanted.has(groupOf(l.ticker)))));
-  const ids = new Set(leaves.flatMap((l) => l.of ?? [l]).map((l) => l.id));
+  // One by one, because a recent purchase blocks the loss of the shares that were bought first, not a part of every loss.
+  const single = leaves.flatMap((l) => (l.of ?? [l]).map((p) => ({ ...p, worth: worthIn(input, p.ticker, p.shares) })));
+  const ids = new Set(single.map((l) => l.id));
   const base = returnFor(input, firstYear(input));
   const [on] = tradeDays(input);
-  const { short, long } = byTerm(sell(leaves, on, input.recent.filter((p) => !ids.has(p.id))));
+  const { short, long } = byTerm(sell(single, on, input.recent.filter((p) => !ids.has(p.id))));
   return taxReturn({ ...base, short: base.short + short, long: base.long + long });
 }

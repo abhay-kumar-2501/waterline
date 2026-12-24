@@ -5,10 +5,10 @@ import { JOBS } from "../data/names.ts";
 import { color, tone } from "../design.ts";
 import { sum } from "../engine/exact.ts";
 import { nameOf } from "../engine/market.ts";
-import { allAtOnce, investedIn, isDone, type Plan as Solved, type PlanInput, type PlanYear } from "../engine/plan.ts";
+import { allAtOnce, investedIn, isDone, NO_PLAN, type Plan as Solved, type PlanInput, type PlanYear } from "../engine/plan.ts";
 import { premiumsAfter } from "../engine/reasons.ts";
 import { stages, type Kind } from "../engine/stages.ts";
-import { NO_PLAN, usePlan } from "../engine/usePlan.ts";
+import { usePlan } from "../engine/usePlan.ts";
 import { capital, count, dollars, inText, list, longDate, percent, rate } from "../format.ts";
 import { Figure } from "../ui/Figure.tsx";
 import { Num } from "../ui/Num.tsx";
@@ -156,10 +156,10 @@ function Planned({ wanted }: { wanted: PlanInput }) {
   );
 }
 
-/** Either the planner looked and found nothing, or the solver never ran, and then no other choice would help. */
+/** Either the planner looked and found nothing, or the solver did not start or broke off. */
 const ran = (error: string) => error === NO_PLAN;
 const noPlan = (error: string) => (ran(error) ? "No plan was found for these choices" : "No plan could be worked out");
-const reason = (error: string) => (ran(error) ? "Another limit or another last year may help." : "The solver could not run in this browser.");
+const reason = (error: string) => (ran(error) ? "Another limit or another last year may help." : "The solver did not run to the end in this browser. Loading the page again may help.");
 
 /** What the colors in the picture stand for, as far as this client has them. */
 function Key({ input, plan }: { input: PlanInput; plan: Solved }) {

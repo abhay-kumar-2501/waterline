@@ -3,11 +3,8 @@ import { useEffect, useState } from "react";
 import { start } from "../choices.ts";
 import { planFor } from "../data/example.ts";
 import { lookUp, type Library } from "./library.ts";
-import type { Plan, PlanInput } from "./plan.ts";
+import { NO_PLAN, type Plan, type PlanInput } from "./plan.ts";
 import { openingPlan } from "./story.ts";
-
-/** What findPlan answers when nothing keeps every promise. Any other error means that the solver did not work. */
-export const NO_PLAN = "No plan was found.";
 
 type Reply = { id: number; plan?: Plan; error?: string };
 
