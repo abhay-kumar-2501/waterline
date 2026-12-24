@@ -18,6 +18,11 @@ import { taxReturn, type Return, type Tax } from "./tax.ts";
 /** The error when no plan was found that keeps every promise. Any other means that the solver itself broke off. */
 export const NO_PLAN = "No plan was found.";
 
+/** Goes on after a solver that found nothing or gave up. One that crashed, for lack of memory perhaps, is of no use anymore, so its error goes on up. */
+function unlessBroken(highs: Highs, error: unknown): void {
+  if (!(error instanceof highs.errors.HighsError) && (error as Error).message !== NO_PLAN) throw error;
+}
+
 export interface PlanInput {
   /** Purchases in accounts that are taxed. One marked `whole` stands for many small ones, those in `of`, and is sold at once or not at all. */
   lots: readonly (Lot & { whole?: boolean; parts?: number; of?: readonly Lot[] })[];
@@ -390,7 +395,8 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
     try {
       const { bound, loosest } = search(highs, { ...input, lots }, { early, proof: true });
       return bound <= highest + 100_00 ? Math.min(bound, highest) : loosest;
-    } catch {
+    } catch (e) {
+      unlessBroken(highs, e);
       return -Infinity;
     }
   };
@@ -405,6 +411,7 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
     best = search(highs, input, { early: helps });
   } catch (e) {
     // In a large portfolio the larger choice can leave the solver without any answer in the time there is.
+    unlessBroken(highs, e);
     if (!helps) throw e;
   }
   // It can also lead to a worse plan, but only one worse than the bound without it leaves room for that.
@@ -776,7 +783,8 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
                   if (early || spent > (best < INF ? 1 : patience)) interrupt();
                 },
               });
-            } catch {
+            } catch (e) {
+              unlessBroken(highs, e);
               continue;
             }
             if (Number(solver.info.get("primal_solution_status")) === 2) return Float64Array.from(solver.getSolution().colValue);
@@ -817,6 +825,7 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
           try {
             x = run();
           } catch (e) {
+            unlessBroken(highs, e);
             // A proof is still one without the choices the solver could not settle, only less sharp.
             if (!proof) throw e;
             return plain;
@@ -883,7 +892,9 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
             try {
               answer = run();
               now = solver.getObjectiveValue();
-            } catch {}
+            } catch (e) {
+              unlessBroken(highs, e);
+            }
             if (now - score > 3 * close) {
               only((s) => s.left || wanted(s));
               if (now < Infinity) solver.setSolution({ colValue: answer });
@@ -917,7 +928,9 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
               solver.changeColBounds(mix.short, piece.from, piece.to);
               try {
                 return step();
-              } catch {}
+              } catch (e) {
+                unlessBroken(highs, e);
+              }
             };
             for (let piece = pieceAt(shortIn(loose)); !tried.has(piece) && tried.size < (size > 100 ? 1 : 3); ) {
               const answer = stay(piece);

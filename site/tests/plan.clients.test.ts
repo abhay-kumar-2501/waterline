@@ -283,3 +283,34 @@ describe("purchases that are put together", () => {
     expect(makePlan(input).years.at(-1)!.placed).toBeGreaterThan(0.99);
   });
 });
+
+describe("a solver that crashes", () => {
+  it("is not taken for one that found nothing", async () => {
+    // One of its own, because it is of no use afterwards.
+    const own = await loadHighs();
+    const { input } = fileCase(largeFile(60, 8, generator(3)));
+    let runs = 0;
+    const crashing = Object.create(own, {
+      withModel: {
+        value: (model: Parameters<typeof own.withModel>[0], use: (solver: unknown) => unknown) =>
+          own.withModel(model, (solver) =>
+            use(
+              new Proxy(solver, {
+                get(target, key) {
+                  const found = Reflect.get(target, key, target) as unknown;
+                  if (key === "run")
+                    return (...args: Parameters<typeof solver.run>) => {
+                      if (++runs > 3) throw new WebAssembly.RuntimeError("Aborted()");
+                      return target.run(...args);
+                    };
+                  return typeof found === "function" ? found.bind(target) : found;
+                },
+              }),
+            ),
+          ),
+      },
+    }) as typeof own;
+    expect(() => findPlan(crashing, input)).toThrow("Aborted()");
+    expect(runs).toBe(4);
+  });
+});
