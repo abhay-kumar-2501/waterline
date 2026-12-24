@@ -60,13 +60,13 @@ export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLast
   const crowded = plan.years.some((p, i) => time.starts[i] + inset < nameEnds + 6 && time.starts[i] + inset + textWidth(dollars(p.added), size) > nameEnds - long - 6);
   const [once, onceAt] = [`${dollars(atOnce)} all at once`, y(atOnce) - 9];
   const beside = line - (crowded ? 30 : 9);
-  const nameAt = nameEnds - long < textWidth(once, 14) + 8 && Math.abs(beside - onceAt) < 18 ? onceAt - 19 : beside;
+  const nameAt = atOnce > 0 && nameEnds - long < textWidth(once, 14) + 8 && Math.abs(beside - onceAt) < 18 ? onceAt - 19 : beside;
 
   return (
     <div ref={ref}>
       {width > 0 && (
-        <svg width={width} height={base + 32} className="block select-none" role="group" aria-label={`Tax by year: ${plan.years.map((p) => `${p.year}, ${dollars(p.added)}`).join("; ")}. Everything at once: ${dollars(atOnce)}.`}>
-          <rect x={1} width={wide - 3} y={y(atOnce)} height={base - y(atOnce)} fill="none" stroke={color.ink} strokeWidth={1.5} strokeDasharray="5 4" />
+        <svg width={width} height={base + 32} className="block select-none" role="group" aria-label={`Tax by year: ${plan.years.map((p) => `${p.year}, ${dollars(p.added)}`).join("; ")}.${atOnce > 0 ? ` Everything at once: ${dollars(atOnce)}.` : ""}`}>
+          {atOnce > 0 && <rect x={1} width={wide - 3} y={y(atOnce)} height={base - y(atOnce)} fill="none" stroke={color.ink} strokeWidth={1.5} strokeDasharray="5 4" />}
           {plan.years.map((p, i) => (
             <rect key={p.year} x={time.starts[i] + 1} width={wide - 3} y={y(taxes[i])} height={Math.max(0, base - y(taxes[i]))} fill={color.sand} />
           ))}
@@ -117,7 +117,7 @@ export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLast
             const bar = y(taxes[i]);
             const above = Math.min(bar, Math.abs(bar - line) < 26 ? line : base) - 9;
             // The first year's amount moves into its bar when the one for doing it all at once is in the way.
-            const inside = i === 0 && Math.abs(above - onceAt) < 19;
+            const inside = i === 0 && atOnce > 0 && Math.abs(above - onceAt) < 19;
             if (inside && base - bar < 28) return null;
             return (
               <text key={p.year} x={time.starts[i] + inset} y={inside ? bar + 20 : above} fontSize={size} fontWeight={600} fill={color.ink} stroke={inside ? "none" : color.paper} strokeWidth={4} paintOrder="stroke" className="pointer-events-none">
@@ -125,9 +125,11 @@ export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLast
               </text>
             );
           })}
-          <text x={0} y={onceAt} fontSize={14} fill={color.ink} stroke={color.paper} strokeWidth={4} paintOrder="stroke" className="pointer-events-none">
-            <tspan fontWeight={640}>{dollars(atOnce)}</tspan> all at once
-          </text>
+          {atOnce > 0 && (
+            <text x={0} y={onceAt} fontSize={14} fill={color.ink} stroke={color.paper} strokeWidth={4} paintOrder="stroke" className="pointer-events-none">
+              <tspan fontWeight={640}>{dollars(atOnce)}</tspan> all at once
+            </text>
+          )}
           <ScaleBar stops={[...time.starts, width]} labels={time.years.map(String)} y={base} />
         </svg>
       )}

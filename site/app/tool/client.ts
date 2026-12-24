@@ -2,15 +2,14 @@
  * One client of the tool: a portfolio, a tax return and nothing that says whose they are. The example, the sample
  * clients and a brokerage file all become one of these, so every page of the tool works the same way for each.
  */
-import { groupBy, sortBy } from "es-toolkit";
+import { groupBy, isEqual, sortBy } from "es-toolkit";
 import { CASH_SINCE, GOAL, planFor, RESERVE, RETIREMENT, YEAR } from "../data/example.ts";
 import { JOBS, jobFund } from "../data/names.ts";
 import type { Household } from "../data/samples.ts";
 import { retirementOf } from "../data/samples.ts";
-import { day, tradingDayFrom, yearOf, type Day } from "../engine/dates.ts";
+import { day, longTermFrom, tradingDayFrom, tradingDayTo, WASH_DAYS, yearOf, type Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
 import { FIRST, LAST } from "../engine/library.ts";
-import { longTermFrom } from "../engine/dates.ts";
 import { worthOf, type Lot, type Purchase } from "../engine/lots.ts";
 import { DATES, DAYS, TODAY } from "../engine/market.ts";
 import { allAtOnce, tradeDays, type Move, type PlanInput } from "../engine/plan.ts";
@@ -77,7 +76,8 @@ export function fromSample(h: Household, index: number): Client {
 /** A file says nothing about income, so it starts from round numbers. */
 export const ROUND: Return = { ...YEAR, wages: 120_000_00, long: 0, interest: 0, dividends: 0, qualified: 0 };
 
-const now = (): Day => Math.floor(Date.now() / 86_400_000);
+/** Today, by the clock of the computer. */
+export const now = (): Day => Math.floor(Date.now() / 86_400_000);
 
 export function fromFile(statement: Statement, id: string, name: string): Client {
   const findings = findingsOf(statement);
@@ -112,11 +112,14 @@ export const holdingsOf = (c: Client): { ticker: string; value: number }[] =>
 /** The days on which a sale still counts for the client's tax year. */
 export const saleDays = (c: Client): readonly [Day, Day] => {
   const first = tradingDayFrom(c.asOf);
-  return [first, Math.max(first, day(`${yearOf(c.asOf)}-12-31`))];
+  return [first, Math.max(first, tradingDayTo(day(`${yearOf(first)}-12-31`)))];
 };
 
-/** The plan runs for up to five years after the year of the prices. */
-export const planYears = (c: Client): readonly [number, number] => [yearOf(c.asOf), yearOf(c.asOf) + (LAST - FIRST)];
+/** The plan runs for up to five years after the year of its first date. */
+export const planYears = (c: Client): readonly [number, number] => {
+  const first = yearOf(saleDays(c)[0]);
+  return [first, first + (LAST - FIRST)];
+};
 
 export function startFor(c: Client): Work {
   const [first, last] = planYears(c);
@@ -124,9 +127,9 @@ export function startFor(c: Client): Work {
     year: c.year,
     on: saleDays(c)[0],
     ticked: losing(c).map((l) => l.id),
-    cash: { amount: c.cash, since: c.from === "example" ? DATES.indexOf(CASH_SINCE) : DAYS.length - 5, rate: c.rate },
+    cash: { amount: Math.max(0, c.cash), since: c.from === "example" ? DATES.indexOf(CASH_SINCE) : DAYS.length - 5, rate: c.rate },
     goal: GOAL,
-    reserve: c.from === "example" ? RESERVE : Math.min(c.cash, Math.round((total(c) * 0.01) / 1_000_00) * 1_000_00),
+    reserve: c.from === "example" ? RESERVE : Math.max(0, Math.min(c.cash, Math.round((total(c) * 0.01) / 1_000_00) * 1_000_00)),
     move: { finish: first + 3, limit: 15_000_00, lastWages: c.from === "example" ? first + 1 : last, pension: 50_000_00 },
   };
   if (c.from === "example" || !c.lots.length) return work;
@@ -150,14 +153,16 @@ export function planInput(c: Client, { goal, reserve, year, move, cash }: Work):
       year,
       recent: c.recent.map(whole),
       ...goalFor(c, goal),
-      from: c.asOf,
+      from: saleDays(c)[0],
       ...move,
     };
     // The example is asked exactly as the website asks it, so that both show the same plan.
-    if (c.from === "example") return { ...planFor(move, year), cash: input.cash, reserve: input.reserve, ...(goal === GOAL ? {} : { goal: input.goal }) };
+    if (c.from === "example") return { ...planFor(move, year), cash: input.cash, reserve: input.reserve, ...(isEqual(goal, GOAL) ? {} : goalFor(c, goal)) };
     return { ...input, lots: together(input) };
   }
   const round = (shares: number) => Math.round(shares / 1000);
+  // The plan may sell one losing purchase and keep another that is only weeks old, which would block the loss.
+  const late = losing(c).filter((l) => l.bought >= c.asOf - WASH_DAYS).map((l): Purchase => ({ id: `late ${l.id}`, ticker: l.ticker, day: l.bought, shares: l.shares, ira: false }));
   const lots = c.lots.map(({ worth, ...l }) => ({ ...l, shares: round(l.shares) })).filter((l) => l.shares > 0);
   const retirement = c.retirement.map((r) => ({ ticker: r.ticker, shares: round(r.shares) })).filter((r) => r.shares > 0);
   const held = groupBy([...c.lots.map((l) => ({ ticker: l.ticker, shares: round(l.shares), worth: worthOf(l) })), ...c.retirement.map((r) => ({ ...r, shares: round(r.shares) }))].filter((h) => h.shares > 0), (h) => h.ticker);
@@ -169,9 +174,9 @@ export function planInput(c: Client, { goal, reserve, year, move, cash }: Work):
     reserve: Math.min(reserve, cash.amount),
     retirementCash: c.retirementCash,
     year,
-    recent: c.recent.map((p) => ({ ...p, shares: round(p.shares) })),
+    recent: [...c.recent, ...late].map((p) => ({ ...p, shares: round(p.shares) })),
     ...goalFor(c, goal),
-    from: c.asOf,
+    from: saleDays(c)[0],
     ...move,
   };
   return { ...input, lots: together(input) };
@@ -193,13 +198,17 @@ function goalFor(c: Client, goal: Work["goal"]): Pick<PlanInput, "goal" | "alike
   return { goal: Object.fromEntries(wanted), alike: Object.fromEntries(alike) };
 }
 
+/** What a purchase is worth to the planner. */
+export const worthIn = ({ prices }: PlanInput, l: Lot): number => (prices?.[l.ticker] ? (l.shares * prices[l.ticker].worth) / prices[l.ticker].shares : worthOf(l));
+
 /** Reinvested dividends leave many tiny purchases. Those that are taxed alike on every date of the plan are sold together or not at all. */
 function together(input: PlanInput): PlanInput["lots"] {
-  const worth = (l: Lot) => (input.prices?.[l.ticker] ? (l.shares * input.prices[l.ticker].worth) / input.prices[l.ticker].shares : worthOf(l));
+  const worth = (l: Lot) => worthIn(input, l);
   const days = tradeDays(input);
   const small = groupBy(input.lots.filter((l) => worth(l) < SMALL), (l) => [l.ticker, worth(l) < l.cost, ...days.map((on) => on >= longTermFrom(l.bought))].join(" "));
   return [
-    ...input.lots.filter((l) => worth(l) >= SMALL),
+    // Only whole shares can be sold in part, so less than one of something expensive goes as it is.
+    ...input.lots.filter((l) => worth(l) >= SMALL).map((l) => (l.shares < 1000 ? { ...l, whole: true } : l)),
     ...Object.entries(small).map(([key, all]) => ({
       id: `small ${key}`,
       ticker: all[0].ticker,
