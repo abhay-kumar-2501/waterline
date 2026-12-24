@@ -5,17 +5,13 @@ import { Fleet, type Bar } from "../charts/Fleet.tsx";
 import { CLIENTS, households, type Household } from "../data/samples.ts";
 import { SWAPS } from "../data/swaps.ts";
 import { color } from "../design.ts";
-import { simpleInterest, WORTH_MOVING, yearAhead } from "../engine/cash.ts";
-import { yearOf, type Day } from "../engine/dates.ts";
+import type { Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
-import { harvest } from "../engine/harvest.ts";
 import type { Status } from "../engine/law.ts";
 import { worthOf } from "../engine/lots.ts";
 import { nameOf, TODAY } from "../engine/market.ts";
-import { allAtOnce, investedIn } from "../engine/plan.ts";
-import { BILLS_EACH, enough, hasLosses, longProfit, scan, untaxedProfit, type Finding, type Sale, type Scan } from "../engine/scan.ts";
-import { taxReturn } from "../engine/tax.ts";
-import { capital, count, dollars, inWords, list, longDate, percent, plural, shortDate, shortMonthDay, uncapital } from "../format.ts";
+import { BILLS_EACH, enough, scan, type Finding, type Sale, type Scan } from "../engine/scan.ts";
+import { capital, count, dollars, inWords, list, percent, plural, shortDate, shortMonthDay, uncapital } from "../format.ts";
 import { bringUp } from "../ui/bringUp.ts";
 import { Choice } from "../ui/Choice.tsx";
 import { Figure } from "../ui/Figure.tsx";
@@ -25,10 +21,11 @@ import { SortTable, type SortColumn } from "../ui/SortTable.tsx";
 import { Swatch } from "../ui/Swatch.tsx";
 import { Table } from "../ui/Table.tsx";
 import { Facts } from "../ui/Tip.tsx";
-import { losing, planInput, saleDays, total, type Client, type Work as Decided } from "./client.ts";
+import { answer, chancesOf, HOW_LISTED, rowsFor, some, type Row } from "./chances.ts";
+import { total, type Client } from "./client.ts";
 import { Field, Fields } from "./Fields.tsx";
 import { Opener, switchTo } from "./Opener.tsx";
-import { nothingFound, readingNotes } from "./reading.ts";
+import { nothingFound, readingNotes, warnings } from "./reading.ts";
 import { openClient, useDesk } from "./store.ts";
 import { link } from "./Take.tsx";
 import { Bench, Part, Work } from "./Tool.tsx";
@@ -41,6 +38,11 @@ export default function Clients() {
   return (
     <Bench place="tool" answer={empty?.title ?? answer(chances)}>
       {empty && <p className="mt-4 max-w-measure text-body-phone sm:text-body">{empty.instead}</p>}
+      {read && warnings(read.statement).map((text) => (
+        <p key={text} className="mt-4 max-w-measure text-small">
+          {text}
+        </p>
+      ))}
       <Work fields={<Opener files={files} current={client.id} />}>
         <ToDo rows={rowsFor(client, work, chances)} />
         <Accounts client={client} />
@@ -55,92 +57,6 @@ export default function Clients() {
       <Twice />
     </Bench>
   );
-}
-
-/** What each page of the tool finds for a client, worked out from the same numbers as there. */
-function chancesOf(client: Client, work: Decided) {
-  const { year, on, ticked, cash } = work;
-  const all = losing(client);
-  const sales = harvest(year, all.filter((l) => ticked.includes(l.id)), on, client.recent);
-  const more = yearAhead(cash.amount, cash.rate);
-  const account = simpleInterest(cash.amount, cash.rate, 365);
-  const taxWith = (interest: number) => taxReturn({ ...year, interest: year.interest + interest }).total;
-  const plan = planInput(client, work);
-  const [first] = saleDays(client);
-  return {
-    all: all.length,
-    sales,
-    more,
-    kept: more > 0 ? more - (taxWith(account + more) - taxWith(account)) : 0,
-    invested: investedIn(plan) > 0,
-    atOnce: investedIn(plan) > 0 ? Math.max(0, allAtOnce(plan)) : 0,
-    held: longProfit(client.lots, first),
-    free: untaxedProfit(year, client.lots, first),
-  };
-}
-type Chances = ReturnType<typeof chancesOf>;
-
-/** Whether an amount is still something once it is in whole dollars. */
-const some = (cents: number) => cents >= 50;
-
-function answer({ sales, kept, free }: Chances): string {
-  const parts = [some(sales.saved) && `save ${dollars(sales.saved)} of this year's tax`, some(kept) && `keep ${dollars(kept)} more from cash in a year`].filter((p) => typeof p === "string");
-  if (parts.length) return `This client could ${list(parts)}`;
-  return some(free) ? `This client could take ${dollars(free)} of profit at 0% tax` : "No tax to save and no more to earn on cash";
-}
-
-interface Row {
-  name: string;
-  href: string;
-  about: string;
-  amount: number;
-}
-function rowsFor(client: Client, { year, on, cash, move }: Decided, c: Chances): Row[] {
-  const tax = yearOf(client.asOf);
-  return [
-    { name: "Losses", href: "#tool-losses", about: aboutLosses(c, on, tax), amount: c.sales.saved },
-    {
-      name: "Cash",
-      href: "#tool-cash",
-      about:
-        cash.amount <= 0
-          ? "There is no uninvested cash."
-          : c.more > 0
-            ? `Moving ${dollars(cash.amount)} into Treasury bills keeps this much more in the next year, after federal tax.`
-            : "The account pays more than Treasury bills do.",
-      amount: c.kept,
-    },
-    {
-      name: "Plan",
-      href: "#tool-plan",
-      about: !c.invested
-        ? "Nothing is invested yet."
-        : some(c.atOnce)
-          ? `Moving everything to the goal at once adds this much tax. The plan looks for a cheaper way by ${move.finish}.`
-          : "Everything could move to the goal at once without adding tax.",
-      amount: c.atOnce,
-    },
-    {
-      name: "Profit at 0%",
-      href: "#tool-losses",
-      about: !c.held
-        ? "Nothing held for more than a year is worth more than it cost."
-        : some(c.free)
-          ? `Of ${dollars(c.held)} in long-term profit, this much could be taken in ${tax} without federal tax, before any losses are sold. It still counts as income for state tax, Medicare and health insurance subsidies.`
-          : hasLosses(year)
-            ? "Losses already taken would cancel new profit first."
-            : `With this income, long-term profit is taxed in ${tax}.`,
-      amount: c.free,
-    },
-  ];
-}
-function aboutLosses({ all, sales }: Chances, on: Day, tax: number): string {
-  const n = sales.sold.length;
-  if (!all) return "No purchase is worth less than it cost.";
-  if (!n) return `${all === 1 ? "The one losing purchase is" : `None of the ${inWords(all)} losing purchases is`} ticked for sale.`;
-  const what = n < all ? `${inWords(n)} of the ${inWords(all)} losing purchases` : n === 1 ? "the one losing purchase" : n === 2 ? "both losing purchases" : `all ${inWords(n)} losing purchases`;
-  const blocked = some(sales.blocked) ? ` The wash-sale rule blocks ${dollars(sales.blocked)} of the loss on that day.` : "";
-  return `Selling ${what} on ${longDate(on)} ${some(sales.saved) ? "takes this much off" : "saves none of"} the tax for ${tax}.${blocked}`;
 }
 
 const none = <span className="text-slate">none</span>;
@@ -237,7 +153,7 @@ function Samples() {
   return (
     <Part
       title="Sample clients"
-      note={`${CLIENTS} invented clients with real prices, as they are before anything is changed. Each loss is sold on the first day on which no recent purchase blocks it, and cash counts from ${dollars(WORTH_MOVING)} more a year before tax, so a client's own pages can show slightly different amounts.`}
+      note={HOW_LISTED}
     >
       <Say>
         List every client with at least{" "}
