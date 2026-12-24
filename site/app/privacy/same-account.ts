@@ -1,35 +1,15 @@
 /**
- * Recognizes one account in several files, and keeps only its newest holdings.
+ * Decides which lists from several files are of one account, and what that account holds.
  *
- * The end of an account number, its name and what it holds are compared while the files are read. Nothing that comes out
- * of here has a number or a name in it. Where the files leave it open, that is said in `unclear`.
+ * Two lists are one account only when that is certain: their whole numbers are equal, or one ending of a number fits both
+ * and nothing else in all the files, and the words beside them do not differ. All other lists count as accounts of their
+ * own, with a warning when two of them could be the same. The numbers and words are only compared here, never handed on.
  */
-import { sortBy, uniq } from "es-toolkit";
+import { groupBy, sortBy, uniq, uniqBy } from "es-toolkit";
 import type { Day } from "../engine/dates.ts";
 import { sum } from "../engine/exact.ts";
+import { idOf, type Shown } from "./account-label.ts";
 import type { Holding, Kind, Trade } from "./statement-file.ts";
-
-/** What can be seen of an account number: all of "4417-1111", and the end of "...1111" or "XXXX1111". */
-export interface Shown {
-  digits: string;
-  letters: string;
-  whole: boolean;
-}
-export function numberIn(text: string): Shown | null {
-  const hidden = /(?:\.{2,}|…|[xX*•]{2,})[\sxX*•.…-]*(\d[\d-]*\d)/.exec(text);
-  const whole = /(?<![A-Za-z\d])([A-Z]{0,3})(\d[\d-]{3,14}\d)(?![A-Za-z\d])/i.exec(text) ?? /(?<![A-Za-z\d])()(\d{2,4}(?: \d{2,4}){1,3})(?![A-Za-z\d])/.exec(text);
-  const end = /(?:^|[\s(#-])(\d{4})\)?$/.exec(text.trim());
-  const digits = (hidden?.[1] ?? whole?.[2] ?? end?.[1] ?? "").replace(/\D/g, "");
-  if (digits.length < 3) return null;
-  const all = !hidden && digits.length > 4;
-  return { digits, letters: all && whole ? whole[1].toUpperCase() : "", whole: all };
-}
-export function isSame(a: Shown, b: Shown): boolean {
-  if (a.whole && b.whole) return a.digits === b.digits && (a.letters === b.letters || !a.letters || !b.letters);
-  return (!a.whole && b.digits.endsWith(a.digits)) || (!b.whole && a.digits.endsWith(b.digits));
-}
-/** Accounts of two different kinds are two accounts, even when the last digits agree. */
-export const fits = (a: Kind | null, b: Kind | null): boolean => !a || !b || a === b;
 
 type Held = Omit<Holding, "account">;
 type Bought = Omit<Trade, "account">;
@@ -40,169 +20,133 @@ export interface Page {
   cash: number;
   skipped: string[];
 }
-/** One account as one file shows it. */
-export interface Reading {
+/** What one file shows apart from the rest: an account, or a part of one. */
+export interface List {
   file: number;
   number: Shown | null;
-  name: string;
+  words: string;
   kind: Kind | null;
   pages: Page[];
   bought: Bought[];
 }
 export type Unclear =
-  /** Files without an account number that list the same purchases count as one account. */
-  | "alike"
-  /** Accounts that may be one and the same, counted as two. */
+  /** Two lists that may be one account, counted as two. */
   | "apart"
-  /** A list of trades that could belong to any of the accounts. */
+  /** Trades that may be of an account that is listed too. */
   | "trades"
-  /** Two files of one account, not both with a day: only one counts, or both do because they have nothing in common. */
-  | "day" | "added"
-  /** Two files of one account and one day that disagree. */
+  /** Lists of one account, not all with a day. */
+  | "day"
+  /** Lists of one account and one day that disagree. */
   | "amounts";
-
 export interface Account {
   kind: Kind | null;
-  page: Page;
+  page: Page | null;
   bought: Bought[];
-  /** The days of older statements that were left out. */
+  /** The days of older lists that were left out. */
   older: Day[];
 }
 
-const sharesOf = (page: Page, symbol: string) => sum(page.holdings.filter((h) => h.symbol === symbol), (h) => h.shares);
-const symbolsOf = (page: Page) => new Set(page.holdings.map((h) => h.symbol));
-const overlap = (a: Page, b: Page) => a.holdings.some((h) => sharesOf(b, h.symbol)) || (a.cash !== 0 && b.cash !== 0);
-const isCopy = (a: Page, b: Page) =>
-  (!a.cash || !b.cash || a.cash === b.cash) && symbolsOf(a).size === symbolsOf(b).size && [...symbolsOf(a)].every((s) => sharesOf(a, s) === sharesOf(b, s));
-
-/** Files often print a total for a holding as well as each purchase. Only the total has no date. */
-function withoutTotals(page: Page): Page {
-  const dated = new Map<string, number>();
-  for (const h of page.holdings) if (h.bought !== null) dated.set(h.symbol, (dated.get(h.symbol) ?? 0) + h.shares);
-  return { ...page, holdings: page.holdings.filter((h) => h.bought !== null || dated.get(h.symbol) !== h.shares) };
-}
-const added = (pages: readonly Page[]): Page =>
-  withoutTotals({ day: pages[0].day, holdings: pages.flatMap((p) => p.holdings), cash: sum(pages, (p) => p.cash), skipped: pages.flatMap((p) => p.skipped) });
-
-/** Tables of one file belong together, unless they show the same holdings on two days. */
-function pagesOf({ pages }: Reading): Page[] {
-  if (!pages.length) return [];
-  const days = uniq(pages.map((p) => p.day)).sort((a, b) => (b ?? 0) - (a ?? 0));
-  const byDay = days.map((day) => added(pages.filter((p) => p.day === day)));
-  const again = byDay.slice(1).some((p) => p.holdings.some((h) => sharesOf(byDay[0], h.symbol)));
-  return again ? byDay : [added(sortBy(pages, [(p) => -(p.day ?? 0)]))];
-}
-
-/** Sorts what the files show by account. The accounts come in the order in which they first appear. */
-export function accountsOf(readings: readonly Reading[]): { accounts: Account[]; unclear: Unclear[] } {
+export function accountsOf(files: readonly List[][]): { accounts: Account[]; unclear: Unclear[]; copies: number } {
+  const read = withoutCopies(files.map((lists) => lists.map((l) => ({ ...l, pages: pagesOf(l.pages) }))));
+  const lists = read.flat();
+  const keys = new Map(lists.map((l, i) => [l, `account ${accountKey(l, lists) ?? `alone ${i}`}`]));
   const unclear = new Set<Unclear>();
-  const groups: Reading[][] = [];
-  // Whole numbers first, then ends of numbers, then holdings without a number, then trades without one.
-  const rank = (r: Reading) => (r.number ? (r.number.whole ? 0 : 1) : r.pages.length ? 2 : 3);
-  for (const r of sortBy([...readings], [rank])) {
-    const home = homeOf(r, groups, unclear);
-    if (home) home.push(r);
-    else groups.push([r]);
+  for (const [i, a] of lists.entries())
+    for (const b of lists.slice(i + 1)) if (a.file !== b.file && keys.get(a) !== keys.get(b) && couldBeOne(a, b)) unclear.add(a.pages.length && b.pages.length ? "apart" : "trades");
+  const accounts = Object.values(groupBy(lists, (l) => keys.get(l)!)).map((group) => accountFrom(group, unclear));
+  return { accounts, unclear: [...unclear].sort(), copies: files.length - read.length };
+}
+
+const fits = (a: Shown, b: Shown) => a.digits.endsWith(b.digits) || b.digits.endsWith(a.digits);
+const fromDifferentFiles = (lists: readonly List[]) => uniq(lists.map((l) => l.file)).length === lists.length;
+const wordsAgree = (lists: readonly List[]) => uniq(lists.map((l) => l.words).filter(Boolean)).length < 2;
+
+/** Lists with the same key are certainly one account. Null for a list that stays on its own. */
+function accountKey({ number, words }: List, all: readonly List[]): string | null {
+  if (!number) return null;
+  const near = all.filter((l) => l.number && fits(l.number, number));
+  if (number.whole) {
+    // A file that gives one number to two lists tells them apart by their words.
+    const same = near.filter((l) => l.number!.whole && idOf(l.number!) === idOf(number));
+    if (fromDifferentFiles(same)) return idOf(number);
+    return fromDifferentFiles(same.filter((l) => l.words === words)) ? `${idOf(number)} ${words}` : null;
   }
-  const place = new Map(readings.map((r, i) => [r, i]));
-  const first = (group: Reading[]) => Math.min(...group.map((r) => place.get(r)!));
-  const accounts = sortBy(groups, [first]).map((group) => accountFrom(sortBy(group, [(r) => place.get(r)!]), unclear));
-  return { accounts, unclear: [...unclear] };
+  const whole = uniq(near.filter((l) => l.number!.whole).map((l) => idOf(l.number!)));
+  const lengths = near.map((l) => l.number!.digits.length);
+  const oneNumber = whole.length ? whole.length === 1 && Math.min(...lengths) >= 4 : uniq(lengths).length === 1;
+  return oneNumber && fromDifferentFiles(near) && wordsAgree(near) ? (whole[0] ?? `ending ${number.digits}`) : null;
 }
 
-const kindIn = (group: readonly Reading[]) => group.find((r) => r.kind)?.kind ?? null;
-
-function homeOf(r: Reading, groups: readonly Reading[][], unclear: Set<Unclear>): Reading[] | undefined {
-  const { number } = r;
-  if (number) {
-    const same = groups.filter((g) => g.some((o) => o.number && isSame(o.number, number) && ((o.number.whole && number.whole) || fits(kindIn(g), r.kind))));
-    if (same.length > 1) unclear.add("apart");
-    return same.length === 1 ? same[0] : undefined;
-  }
-  // One file tells its own accounts apart, and so do two different names.
-  const could = groups.filter((g) => fits(kindIn(g), r.kind) && g.every((o) => o.file !== r.file && (o.number || !o.name || !r.name || o.name === r.name)));
-  if (!r.pages.length) {
-    if (!r.bought.length) return undefined;
-    const proven = could.filter((g) => g.some((o) => sharesPurchase(o, r)));
-    const named = could.filter((g) => g.every((o) => !o.number && o.name === r.name) && kindIn(g) === r.kind);
-    if (proven.length > 1 || (!proven.length && named.length !== 1 && could.length)) unclear.add("trades");
-    return proven[0] ?? (named.length === 1 ? named[0] : undefined);
-  }
-  const answers = could.map((g) => ({ g, is: compare(g, r) }));
-  const same = answers.find((a) => a.is === "same");
-  if (same) unclear.add("alike");
-  else if (answers.some((a) => a.is === "perhaps")) unclear.add("apart");
-  return same?.g;
+/** Whether two lists that were not joined may still be one account. */
+function couldBeOne(a: List, b: List): boolean {
+  if (a.number && b.number) return fits(a.number, b.number) && !(a.number.whole && b.number.whole && idOf(a.number) === idOf(b.number) && a.words !== b.words);
+  const purchases = (l: List) => [...l.pages.flatMap((p) => p.holdings.map((h) => `${h.symbol} ${h.bought} ${h.shares}`)), ...l.bought.map((t) => `${t.symbol} ${t.day} ${t.shares}`)];
+  const known = new Set(purchases(a));
+  const onlyTrades = [a, b].some((l) => !l.pages.length && l.bought.length);
+  return (onlyTrades && wordsAgree([a, b])) || purchases(b).some((p) => known.has(p));
 }
 
-const purchase = (p: { symbol: string; shares: number }, day: Day | null) => `${p.symbol} ${day} ${p.shares}`;
-const purchasesIn = (r: Reading) => [...r.pages.flatMap((p) => p.holdings).filter((h) => h.bought !== null).map((h) => purchase(h, h.bought)), ...r.bought.map((t) => purchase(t, t.day))];
-function sharesPurchase(a: Reading, b: Reading): boolean {
-  const known = new Set(purchasesIn(a));
-  return purchasesIn(b).some((p) => known.has(p));
+const contentOf = ({ holdings, cash, skipped }: Page) => JSON.stringify([holdings.map((h) => JSON.stringify([h.symbol, h.shares, h.cost, h.bought, h.worth])).sort(), cash, [...skipped].sort()]);
+
+/** The same file opened twice counts once. If only one of the two has a day, that is the day of both. */
+function withoutCopies(files: readonly List[][]): List[][] {
+  const contents = groupBy(files, (lists) => JSON.stringify(lists.map((l) => [l.number, l.words, l.pages.map(contentOf), l.bought])));
+  const days = (lists: readonly List[]) => lists.flatMap((l) => l.pages.flatMap((p) => p.day ?? [])).join();
+  const kept = Object.values(contents).flatMap((same) => {
+    const dated = uniqBy(same.filter(days), days);
+    return dated.length ? dated : [same[0]];
+  });
+  return files.filter((lists) => kept.includes(lists));
 }
 
-/** Whether holdings without an account number are those of an account from another file. */
-function compare(group: readonly Reading[], r: Reading): "same" | "perhaps" | "different" {
-  const lines = (page: Page) => page.holdings.map((h) => `${purchase(h, h.bought)} ${h.cost}`);
-  const all = group.flatMap(pagesOf).flatMap((a) => pagesOf(r).map((b): "same" | "perhaps" | "different" => {
-    const known = new Set(lines(a));
-    const shared = lines(b).filter((l) => known.has(l)).length;
-    // Two people can hold the same things, but on one day one account has only one list of them.
-    if (a.day !== null && a.day === b.day) return !overlap(a, b) || !shared ? "different" : isCopy(a, b) ? "same" : "perhaps";
-    return shared && shared * 2 >= Math.min(a.holdings.length, b.holdings.length) ? "same" : "perhaps";
-  }));
-  if (!all.length) return group.some((o) => sharesPurchase(o, r)) ? "same" : "perhaps";
-  return all.includes("same") ? "same" : all.includes("perhaps") ? "perhaps" : "different";
+/** Tables of one list belong together, unless they show the same holding on two days. */
+function pagesOf(pages: readonly Page[]): Page[] {
+  if (!pages.length) return [];
+  const byDay = sortBy(Object.values(groupBy(pages, (p) => String(p.day))), [([p]) => -(p.day ?? 0)]).map(added);
+  const again = uniq(byDay.flatMap((p) => uniq(p.holdings.map((h) => h.symbol)))).length < sum(byDay, (p) => uniq(p.holdings.map((h) => h.symbol)).length);
+  return again ? byDay : [added(byDay)];
+}
+/** Files often print a total for a holding as well as each purchase. Only the total has no date. */
+function added(pages: readonly Page[]): Page {
+  const holdings = pages.flatMap((p) => p.holdings);
+  const dated = (symbol: string) => sum(holdings.filter((h) => h.symbol === symbol && h.bought !== null), (h) => h.shares);
+  return { day: pages[0].day, holdings: holdings.filter((h) => h.bought !== null || dated(h.symbol) !== h.shares), cash: sum(pages, (p) => p.cash), skipped: pages.flatMap((p) => p.skipped) };
 }
 
-function accountFrom(group: readonly Reading[], unclear: Set<Unclear>): Account {
-  const older: Day[] = [];
-  const left: Page[] = [];
-  /** A file without a day was made after the last purchase in it. */
-  const after = (p: Page) => p.day ?? Math.max(0, ...p.holdings.map((h) => h.bought ?? 0));
-  const pages = sortBy(group.flatMap(pagesOf), [(p) => -after(p), (p) => Number(p.day === null)]);
-  let page: Page = pages[0] ?? { day: null, holdings: [], cash: 0, skipped: [] };
-  for (const p of pages.slice(1)) {
-    const sameDay = p.day !== null && p.day === page.day;
-    if (p.day !== null && p.day < after(page)) older.push(p.day);
-    else if (isCopy(p, page)) page = combined(page, p);
-    else if (sameDay) {
-      if ([...symbolsOf(p)].some((s) => sharesOf(page, s) && sharesOf(page, s) !== sharesOf(p, s)) || (p.cash && page.cash && p.cash !== page.cash)) unclear.add("amounts");
-      page = combined(page, p);
-    } else if (overlap(p, page)) unclear.add("day");
-    else {
-      unclear.add("added");
-      page = combined(page, p);
+function accountFrom(group: readonly List[], unclear: Set<Unclear>): Account {
+  const pages = group.flatMap((l) => l.pages);
+  const days = uniq(pages.flatMap((p) => p.day ?? [])).sort((a, b) => b - a);
+  const dated = new Set(pages.filter((p) => p.day !== null).map(contentOf));
+  const undated = uniqBy(pages.filter((p) => p.day === null && !dated.has(contentOf(p))), contentOf);
+  if (undated.length > (days.length ? 0 : 1)) unclear.add("day");
+  // What was bought lately can block a loss, even if a newer list no longer shows it.
+  const bought = longest([...group.map((l) => l.bought), ...(pages.length > 1 ? pages.map((p) => p.holdings.flatMap((h): Bought[] => (h.bought === null ? [] : [{ symbol: h.symbol, shares: h.shares, day: h.bought }]))) : [])]);
+  const kind = (["other", "retirement", "taxable"] as const).find((k) => group.some((l) => l.kind === k)) ?? null;
+  return { kind, page: pages.length ? together(days.length ? pages.filter((p) => p.day === days[0]) : undated, unclear) : null, bought, older: days.slice(1) };
+}
+
+/** Lists of one account and one day show the same things, so each holding counts once, from the list that says the most about it. */
+function together(pages: readonly Page[], unclear: Set<Unclear>): Page {
+  if (pages.length === 1) return pages[0];
+  const ordered = sortBy([...pages], [contentOf]);
+  const holdings = uniq(ordered.flatMap((p) => p.holdings.map((h) => h.symbol))).flatMap((symbol) => {
+    const rows = ordered.map((p) => p.holdings.filter((h) => h.symbol === symbol)).filter((r) => r.length);
+    const shares = (r: readonly Held[]) => sum(r, (h) => h.shares);
+    if (uniq(rows.map(shares)).length > 1) unclear.add("amounts");
+    return sortBy(rows, [(r) => -r.filter((h) => h.bought !== null && h.cost !== null).length, (r) => -shares(r)])[0];
+  });
+  const cash = uniq(ordered.map((p) => p.cash).filter(Boolean));
+  if (cash.length > 1) unclear.add("amounts");
+  return { day: pages[0].day, holdings, cash: cash.length ? Math.min(...cash) : 0, skipped: sortBy(ordered, [(p) => -p.skipped.length])[0].skipped };
+}
+
+/** Lists that overlap show the same purchases, so for each day and symbol only the longest one counts. */
+function longest(lists: readonly (readonly Bought[])[]): Bought[] {
+  const most = new Map<string, Bought>();
+  for (const list of lists)
+    for (const [key, trades] of Object.entries(groupBy(list, (t) => `${t.symbol} ${t.day}`))) {
+      const shares = sum(trades, (t) => t.shares);
+      if (shares > (most.get(key)?.shares ?? 0)) most.set(key, { ...trades[0], shares });
     }
-    left.push(p);
-  }
-  // What was bought lately can block a loss, even if it was sold again before the newest statement.
-  const lists = [...group.map((r) => r.bought), ...left.map((p) => p.holdings.flatMap((h): Bought[] => (h.bought === null ? [] : [{ symbol: h.symbol, shares: h.shares, day: h.bought }])))];
-  return { kind: kindIn(group), page, bought: onceEach(lists), older };
-}
-
-/** Everything in both, and what is in both only once, from the file that says more about it. */
-function combined(a: Page, b: Page): Page {
-  const says = (page: Page, symbol: string) => page.holdings.filter((h) => h.symbol === symbol && h.bought !== null && h.cost !== null).length;
-  const better = (s: string) => !sharesOf(a, s) || (sharesOf(a, s) === sharesOf(b, s) && says(b, s) > says(a, s));
-  const fromB = new Set([...symbolsOf(b)].filter(better));
-  return {
-    day: a.day ?? b.day,
-    holdings: [...a.holdings.filter((h) => !fromB.has(h.symbol)), ...b.holdings.filter((h) => fromB.has(h.symbol))],
-    cash: a.cash || b.cash,
-    skipped: a.skipped.length >= b.skipped.length ? a.skipped : b.skipped,
-  };
-}
-
-/** Lists that overlap show the same purchases, so for each day and symbol the longest one counts. */
-function onceEach(lists: readonly Bought[][]): Bought[] {
-  const key = (t: Bought) => `${t.symbol} ${t.day}`;
-  const best = new Map<string, { list: number; shares: number }>();
-  for (const [list, trades] of lists.entries())
-    for (const k of new Set(trades.map(key))) {
-      const shares = sum(trades.filter((t) => key(t) === k), (t) => t.shares);
-      if (shares > (best.get(k)?.shares ?? 0)) best.set(k, { list, shares });
-    }
-  return lists.flatMap((trades, list) => trades.filter((t) => best.get(key(t))!.list === list));
+  return [...most.values()];
 }
