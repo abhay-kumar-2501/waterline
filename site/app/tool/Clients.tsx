@@ -1,3 +1,4 @@
+import { isEqual } from "es-toolkit";
 import { useMemo, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
@@ -10,6 +11,7 @@ import { sum } from "../engine/exact.ts";
 import type { Status } from "../engine/law.ts";
 import { worthOf } from "../engine/lots.ts";
 import { nameOf, TODAY } from "../engine/market.ts";
+import type { Return } from "../engine/tax.ts";
 import { enough, scan, type Finding, type Sale } from "../engine/scan.ts";
 import { capital, count, dollars, inWords, list, percent, plural, shortDate, shortMonthDay, uncapital } from "../format.ts";
 import { bringUp } from "../ui/bringUp.ts";
@@ -45,7 +47,7 @@ export default function Clients() {
         </p>
       ))}
       <Work fields={<Opener files={files} current={client.id} />}>
-        <ToDo rows={rowsFor(client, work, chances)} />
+        <ToDo rows={rowsFor(client, work, chances)} note={assumed(client, work.year)} />
         <Accounts client={client} />
         {counted.length > 0 && (
           <section className="text-small">
@@ -65,10 +67,23 @@ export default function Clients() {
   );
 }
 
+/** A file does not say what its owner earns, and the tax on everything depends on it. */
+const assumed = (client: Client, year: Return): ReactNode =>
+  client.file && isEqual(year, client.year) ? (
+    <>
+      The file says nothing about income. Until you{" "}
+      <a href="#tool-losses" className={link}>
+        enter it
+      </a>
+      , these amounts are for a married couple with {dollars(year.wages)} of wages and no other income.
+    </>
+  ) : undefined;
+
 const none = <span className="text-slate">none</span>;
-const ToDo = ({ rows }: { rows: readonly Row[] }) => (
+const ToDo = ({ rows, note }: { rows: readonly Row[]; note?: ReactNode }) => (
   <section>
     <h2 className="text-heading font-[620] flared">What there is to do</h2>
+    {note && <p className="mt-1.5 max-w-measure text-small text-slate">{note}</p>}
     <div className="mt-2">
       <Table<Row>
         rows={rows}

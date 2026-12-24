@@ -50,7 +50,7 @@ export default function TaxLosses() {
         <p>
           Sell something for less than you paid, and the loss cancels a profit of the same size, so no tax is due on that profit. Advisors
           call this tax-loss harvesting. The money moves into a related fund the same day, so it stays invested. Some or all of the tax may
-          only be postponed until that fund is sold, and the end of this page shows how much.
+          only be postponed until that fund is sold, and this page shows further down how much.
         </p>
       }
     >

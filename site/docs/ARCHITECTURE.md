@@ -145,7 +145,7 @@ Solving takes from a moment to a few seconds. For the example with its own incom
 
 **No rounding on the way.** Everything is counted in whole numbers: money in cents, shares in thousandths for the example and the planner, and in millionths for the tool's clients, because files list tiny fractions. While a tax is being worked out it is held in millionths of a cent, and it is rounded once, at the end.
 
-**Every tax is worked out twice.** `tax.ts` follows the official worksheets line by line. `slices.ts` stacks the year's income, cuts it wherever a rate changes and adds up the pieces, which are also the blocks the reader sees, and then asks whether the alternative minimum tax is more. The two must agree to the cent, and the Clients page shows them doing so for the 150 samples.
+**Every tax is worked out twice.** `tax.ts` follows the official worksheets line by line. `slices.ts` stacks the year's income, cuts it wherever a rate changes and adds up the pieces, which are also the blocks the reader sees, and then asks whether the alternative minimum tax is more. The two must agree to the cent, and the end of the website's Tax losses page shows them doing so for 150 invented returns.
 
 **A third program checks both.** `checks/independent.py` was written from the text of the law, in another language, without sight of the site's code. It covers tax returns, sales with the purchases around them, and what a sale costs in a later year.
 
