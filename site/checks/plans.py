@@ -173,19 +173,23 @@ def whose(c, wrong):
     for i, lot in c.lots.items():
         if not lot.get("whole"):
             single.setdefault((lot["ticker"], lot["bought"], lot["shares"], lot["cost"]), []).append(i)
-        elif together.setdefault(alike(lot["ticker"], c.is_losing(i), lot["bought"]), i) != i:
-            wrong(f"two rows of small purchases of {lot['ticker']} are alike")
-    for p in c.case["purchases"]:
+        else:
+            together.setdefault(alike(lot["ticker"], c.is_losing(i), lot["bought"]), []).append(i)
+    for rows in together.values():
+        rows.sort(key=lambda i: c.lots[i]["bought"])
+    # The oldest go into the first of the rows that are alike, until it has all its parts.
+    for p in sorted(c.case["purchases"], key=lambda p: p["bought"]):
         bought = date.fromisoformat(p["bought"])
         mine = single.get((p["ticker"], bought, p["shares"], p["cost"]))
-        i = mine.pop() if mine else together.get(alike(p["ticker"], c.price(p["ticker"]) * p["shares"] < p["cost"], bought))
+        rows = together.get(alike(p["ticker"], c.price(p["ticker"]) * p["shares"] < p["cost"], bought), [])
+        i = mine.pop() if mine else next((i for i in rows if parts[i][0] < c.lots[i].get("parts", 1)), None)
         if i is None:
             wrong(f"a purchase of {p['ticker']} on {bought} is missing from the plan")
             continue
         days[i].append(bought)
         parts[i] = [a + b for a, b in zip(parts[i], (1, p["shares"], p["cost"]))]
     for i, lot in c.lots.items():
-        if parts[i] != [lot.get("parts", 1), lot["shares"], lot["cost"]]:
+        if parts[i] != [lot.get("parts", 1), lot["shares"], lot["cost"]] or max(days[i], default=None) != lot["bought"]:
             wrong(f"{i} is not the sum of its purchases")
     return days
 
@@ -360,17 +364,20 @@ def bound(c):
     costs = []
 
     # Dollars still held of each purchase, and dollars bought so far of each fund, after each date.
+    # Small purchases that the planner puts together can be sold one by one here, because its claim is about every other plan.
+    lots = {i: {**p, "bought": date.fromisoformat(p["bought"])} for i, p in enumerate(case["purchases"])}
+    losing = {i: c.value(lot["ticker"], lot["shares"]) < lot["cost"] for i, lot in lots.items()}
     # Something worth nothing gets a value too small to matter, so that its loss can still be taken.
-    worth_of = {i: float(c.price(lot["ticker"]) * lot["shares"]) / 100 or 0.01 for i, lot in c.lots.items()}
-    profit_in = {i: 1 - lot["cost"] / 100 / worth_of[i] for i, lot in c.lots.items()}
+    worth_of = {i: float(c.price(lot["ticker"]) * lot["shares"]) / 100 or 0.01 for i, lot in lots.items()}
+    profit_in = {i: 1 - lot["cost"] / 100 / worth_of[i] for i, lot in lots.items()}
     kept = {}
-    for i, lot in c.lots.items():
+    for i, lot in lots.items():
         kept[i] = falling(worth_of[i])
         for k, on in enumerate(c.days):
             before = kept[i][k - 1] if k else worth_of[i]
             s.Add(kept[i][k] <= before)
             blocked = any(g == group(lot["ticker"]) and blocks(d, on) for g, d in c.recent)
-            if blocked if c.is_losing(i) else not over_a_year(lot["bought"], on):
+            if blocked if losing[i] else not over_a_year(lot["bought"], on):
                 s.Add(kept[i][k] == before)
     held_inside = {t: float(c.price(t) * shares) / 100 for t, shares in c.retirement.items()}
     inside = {t: falling(worth) for t, worth in held_inside.items()}
@@ -386,8 +393,8 @@ def bound(c):
 
     all_outside, all_inside = sum(worth_of.values()), sum(held_inside.values())
     # No year can bring more profit than there is, and no year can hand on more losses.
-    profits = sum(max(0, worth_of[i] * 100 - lot["cost"]) for i, lot in c.lots.items())
-    losses = sum(max(0, lot["cost"] - worth_of[i] * 100) for i, lot in c.lots.items())
+    profits = sum(max(0, worth_of[i] * 100 - lot["cost"]) for i, lot in lots.items())
+    losses = sum(max(0, lot["cost"] - worth_of[i] * 100) for i, lot in lots.items())
 
     carry = 0
     for k, on in enumerate(c.days):
@@ -402,9 +409,9 @@ def bound(c):
         base = c.base(on.year)
         already = base["short"] + base["long"] - base["carriedShort"] - base["carriedLong"]
         net = already / 100 - carry
-        for i, lot in c.lots.items():
+        for i, lot in lots.items():
             net += profit_in[i] * ((kept[i][k - 1] if k else worth_of[i]) - kept[i][k])
-        fresh = sum(max(0, lot["cost"] - worth_of[i] * 100) for i, lot in c.lots.items() if not over_a_year(lot["bought"], on))
+        fresh = sum(max(0, lot["cost"] - worth_of[i] * 100) for i, lot in lots.items() if not over_a_year(lot["bought"], on))
         most = most_net(base, case["limit"], math.ceil(fresh), math.ceil(max(0, already) + profits))
         lines = tax_lines(base, max(0, most))
         alone = solve_return({**base, "short": 0, "long": 0, "carriedShort": 0, "carriedLong": 0})
@@ -426,8 +433,8 @@ def bound(c):
             s.Add(tax >= slope * gain + start)
         costs.append(TAX * tax)
 
-        for t in {c.job(t) for t in {lot["ticker"] for lot in c.lots.values()} | set(c.retirement)} | set(case["goal"]):
-            held = sum(v[k] for i, v in kept.items() if c.job(c.lots[i]["ticker"]) == t)
+        for t in {c.job(t) for t in {lot["ticker"] for lot in lots.values()} | set(c.retirement)} | set(case["goal"]):
+            held = sum(v[k] for i, v in kept.items() if c.job(lots[i]["ticker"]) == t)
             if t in case["goal"]:
                 held += outside_bought[t][k]
             if t == BONDS:

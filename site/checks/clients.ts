@@ -1,11 +1,12 @@
 /** Made-up clients for the checks and the tests: sample clients with changed settings, and brokerage files written out as text and read back in. */
 import { households } from "../app/data/samples.ts";
 import { day, iso, type Day } from "../app/engine/dates.ts";
-import type { Status } from "../app/engine/law.ts";
+import { LAW, type Status } from "../app/engine/law.ts";
 import { isPriced, priceToday, TICKERS } from "../app/engine/market.ts";
 import { allAtOnce, type PlanInput } from "../app/engine/plan.ts";
+import type { Return } from "../app/engine/tax.ts";
 import { readText } from "../app/privacy/read-file.ts";
-import type { generator } from "../app/random.ts";
+import { generator } from "../app/random.ts";
 import { fromFile, fromSample, planInput, startFor, total, type Client, type Work } from "../app/tool/client.ts";
 
 /** One client with everything set, and for a file its text. */
@@ -19,8 +20,29 @@ export interface Case {
 
 const hundreds = (dollars: number) => Math.round(dollars / 100) * 100_00;
 
+/** What a year can bring before the plan: profits and losses of both kinds, taken this year or carried in, next to any income. */
+export function anyProfits({ pick, chance, between, size }: ReturnType<typeof generator>): Return {
+  const status = pick<Status>(["joint", "single", "head"]);
+  const dividends = hundreds(between(0, 60_000));
+  const either = () => hundreds(size(1_000, 600_000)) * pick([-1, 1]);
+  // Half of the incomes end within a few hundred dollars of a line where a rate changes.
+  const lines = [...LAW[status].ordinary.map(([top]) => top).filter(Number.isFinite), ...LAW[status].gains, LAW[status].surtaxFrom, LAW[status].minimumTax.phaseOutFrom];
+  return {
+    status,
+    wages: chance(0.5) ? Math.max(0, (pick(lines) + LAW[status].standardDeduction) * 100 - dividends + hundreds(between(-900, 900))) : hundreds(size(1_000, 2_000_000)),
+    interest: 0,
+    dividends,
+    qualified: Math.round(dividends * between(0, 1)),
+    short: chance(0.65) ? either() : 0,
+    long: chance(0.5) ? either() : 0,
+    carriedShort: chance(0.3) ? Math.abs(either()) : 0,
+    carriedLong: chance(0.3) ? Math.abs(either()) : 0,
+  };
+}
+
 /** Any position that someone could put the tool's controls in. */
-export function anyWork(client: Client, { whole, pick, chance, between, size }: ReturnType<typeof generator>): Work {
+export function anyWork(client: Client, dice: ReturnType<typeof generator>): Work {
+  const { whole, pick, chance, between, size } = dice;
   const work = startFor(client);
   const first = work.move.finish - 3;
   if (chance(0.7)) {
@@ -30,17 +52,14 @@ export function anyWork(client: Client, { whole, pick, chance, between, size }: 
     work.goal = { SPY: stocks - abroad, SPDW: abroad - emerging, SPEM: emerging, IUSB: 1000 - stocks };
   }
   if (chance(0.5)) work.reserve = Math.min(client.cash, hundreds(Math.max(0, client.cash / 100) * between(0, 1)));
-  if (chance(0.6)) {
+  if (chance(0.3)) work.year = anyProfits(dice);
+  else if (chance(0.5)) {
     work.year = {
+      ...client.year,
       status: pick<Status>(["joint", "single", "head"]),
       wages: chance(0.15) ? 0 : hundreds(size(10_000, chance(0.2) ? 5_000_000 : 600_000)),
-      interest: hundreds(between(0, 20_000)),
-      dividends: 20_000_00,
-      qualified: hundreds(between(0, 20_000)),
       short: chance(0.25) ? hundreds(between(-60_000, 60_000)) : 0,
       long: chance(0.6) ? hundreds(between(-100_000, 400_000)) : 0,
-      carriedShort: chance(0.1) ? hundreds(between(0, 30_000)) : 0,
-      carriedLong: chance(0.15) ? hundreds(between(0, 80_000)) : 0,
     };
   }
   const once = Math.max(0, allAtOnce(planInput(client, work)));
@@ -157,10 +176,31 @@ const ODD: Readonly<Record<string, readonly [csv: string, settings?: Settings]>>
   "prices that never come out even": [file("09/30/2026", ...YEARS.map((i) => taxed(["FXAIX", "VTSAX", "MNOPX", "KLMNX"][i % 4], 100.123 + i * 7.337, 33.3333 + (i % 4) * 11.1111, 2_000 + i * 111, `03/0${(i % 9) + 1}/2020`)), ...YEARS.slice(0, 4).map((i) => sheltered(["QQ", "ABCDE", "FXAIX", "VTIAX"][i], 77.777 + i, 21.2121 + i))), { reserve: 0 }],
   "one fund as the goal": [file("09/30/2026", taxed("AAPL", 900, 333.02, 60_000, "03/01/2020"), taxed("VOO", 90, 690.1, 30_000, "03/01/2020"), cash(9_000)), { goal: { SPY: 1000, SPDW: 0, SPEM: 0, IUSB: 0 } }],
 };
-export const oddCases = (): Case[] =>
-  Object.entries(ODD).map(([about, [csv, settings = {}]]) => {
+const LARGE: typeof ODD = {
+  "300 purchases": [largeFile(300, 30, generator(1))],
+  "5,000 purchases": [largeFile(5_000, 40, generator(5))],
+};
+export const oddCases = (large = false): Case[] =>
+  Object.entries(large ? { ...ODD, ...LARGE } : ODD).map(([about, [csv, settings = {}]]) => {
     const client = fromFile(readText(csv), "file-1", "Your file");
     const start = startFor(client);
     const work = { ...start, ...settings, year: { ...start.year, ...settings.year }, goal: { ...start.goal, ...settings.goal } as Work["goal"], move: { ...start.move, ...settings.move } } as Work;
     return { about, client, work, input: planInput(client, work), csv };
   });
+
+/** A file with this many purchases of this many things, none of them small. */
+export function largeFile(purchases: number, things: number, { pick, whole, chance, between, size }: ReturnType<typeof generator>): string {
+  const code = (i: number) => String.fromCharCode(65 + (i % 26), 65 + (Math.floor(i / 26) % 26), 81);
+  const symbols = Array.from({ length: things }, (_, i) => TICKERS[i] ?? code(i));
+  const prices = symbols.map(() => size(8, 600));
+  return file(
+    "09/30/2026",
+    ...Array.from({ length: purchases }, () => {
+      const i = whole(0, things - 1);
+      const shares = Number((size(2_600, 60_000) / prices[i]).toFixed(3));
+      return taxed(symbols[i], shares, Number(prices[i].toFixed(2)), (shares * prices[i]) / (chance(0.35) ? between(0.4, 1) : between(1, 4)), us(day("2026-09-30") - whole(3, 3_500)));
+    }),
+    ...symbols.filter(() => chance(0.3)).map((s) => sheltered(s, whole(10, 900), pick([25.5, 99.99]))),
+    cash(90_000),
+  );
+}

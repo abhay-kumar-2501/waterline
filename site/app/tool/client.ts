@@ -201,22 +201,50 @@ function goalFor(c: Client, goal: Work["goal"]): Pick<PlanInput, "goal" | "alike
 /** What a purchase is worth to the planner. */
 export const worthIn = ({ prices }: PlanInput, l: Lot): number => (prices?.[l.ticker] ? (l.shares * prices[l.ticker].worth) / prices[l.ticker].shares : worthOf(l));
 
-/** Reinvested dividends leave many tiny purchases. Those that are taxed alike on every date of the plan are sold together or not at all. */
+/** The planner weighs about this many purchases at most, so that an answer takes seconds. */
+const PIECES = 70;
+
+/**
+ * Reinvested dividends leave many tiny purchases. Those that are taxed alike on every date of the plan are put together, oldest first,
+ * into pieces that are sold at once or not at all. With a great many purchases, larger ones are put together too.
+ */
 function together(input: PlanInput): PlanInput["lots"] {
-  const worth = (l: Lot) => worthIn(input, l);
   const days = tradeDays(input);
-  const small = groupBy(input.lots.filter((l) => worth(l) < SMALL), (l) => [l.ticker, worth(l) < l.cost, ...days.map((on) => on >= longTermFrom(l.bought))].join(" "));
+  const all = input.lots.map((l) => {
+    const worth = worthIn(input, l);
+    return { l, worth, key: [l.ticker, worth < l.cost, ...days.map((on) => on >= longTermFrom(l.bought))].join(" ") };
+  });
+  type Piece = typeof all;
+  const pieces = (small: number): { alone: Piece; groups: [key: string, Piece][] } => ({
+    alone: all.filter((x) => x.worth >= small),
+    groups: Object.entries(groupBy(all.filter((x) => x.worth < small), (x) => x.key)).flatMap(([key, group]) => {
+      const total = sum(group, (x) => x.worth) || 1;
+      const count = Math.max(1, Math.floor(total / small));
+      let sofar = 0;
+      const cut = groupBy(sortBy(group, [(x) => x.l.bought]), (x) => {
+        const piece = Math.min(count - 1, Math.floor((sofar / total) * count));
+        sofar += x.worth;
+        return piece;
+      });
+      return Object.entries(cut).map(([i, piece]): [string, Piece] => [`${key} ${i}`, piece]);
+    }),
+  });
+  let small = SMALL;
+  let found = pieces(small);
+  const largest = Math.max(0, ...all.map((x) => x.worth));
+  while (found.alone.length + found.groups.length > PIECES && small <= largest * PIECES) found = pieces((small *= 1.5));
   return [
     // Only whole shares can be sold in part, so less than one of something expensive goes as it is.
-    ...input.lots.filter((l) => worth(l) >= SMALL).map((l) => (l.shares < 1000 ? { ...l, whole: true } : l)),
-    ...Object.entries(small).map(([key, all]) => ({
+    ...found.alone.map(({ l }) => (l.shares < 1000 ? { ...l, whole: true } : l)),
+    ...found.groups.map(([key, piece]) => ({
       id: `small ${key}`,
-      ticker: all[0].ticker,
-      bought: Math.max(...all.map((l) => l.bought)),
-      shares: sum(all, (l) => l.shares),
-      cost: sum(all, (l) => l.cost),
+      ticker: piece[0].l.ticker,
+      bought: Math.max(...piece.map((x) => x.l.bought)),
+      shares: sum(piece, (x) => x.l.shares),
+      cost: sum(piece, (x) => x.l.cost),
       whole: true,
-      parts: all.length,
+      parts: piece.length,
+      of: piece.map((x) => x.l),
     })),
   ];
 }
