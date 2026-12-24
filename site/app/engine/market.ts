@@ -1,6 +1,6 @@
 /** Real closing prices at 29 quarter ends, from public fund filings (scripts/build-data.ts). */
 import data from "../data/market.json" with { type: "json" };
-import { NAMES } from "../data/names.ts";
+import { bare, NAMES } from "../data/names.ts";
 import { day, type Day } from "./dates.ts";
 import { mulDiv } from "./exact.ts";
 
@@ -12,7 +12,7 @@ interface Series {
   /** Shares today for each share held on that date, after stock splits. */
   factor: number[];
 }
-const prices = data.prices as Record<string, Series>;
+const prices = bare(data.prices as Record<string, Series>);
 
 export const DATES: readonly string[] = data.dates;
 export const DAYS: readonly Day[] = DATES.map(day);

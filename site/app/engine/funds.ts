@@ -1,5 +1,6 @@
 /** Looking inside funds, company by company, from their reports for September 30, 2026. */
 import data from "../data/funds.json" with { type: "json" };
+import { bare } from "../data/names.ts";
 import { mulDiv, sum } from "./exact.ts";
 import { groupOf } from "./same.ts";
 
@@ -19,9 +20,10 @@ export const companyName = (company: number): string => COMPANIES[company];
 /** "GOOGL GOOG", or nothing for a company that is not listed in the US. */
 export const tickersOf = (company: number): string => data.tickers[company];
 const listed = new Map(data.tickers.flatMap((all, company) => all.split(" ").filter(Boolean).map((t) => [t.replace(".", "-"), company] as const)));
+const [stocks, funds] = [bare(data.stocks as Record<string, number>), bare(data.funds)];
 /** The company behind a stock symbol. Nothing for a fund. */
 export const companyOf = (ticker: string): number | undefined =>
-  (data.stocks as Record<string, number>)[ticker] ?? (data.funds.hasOwnProperty(ticker) ? undefined : listed.get(ticker));
+  stocks[ticker] ?? (ticker in funds ? undefined : listed.get(ticker));
 
 export const FUNDS: ReadonlyMap<string, Fund> = new Map(
   Object.entries(data.funds).map(([ticker, f]) => {

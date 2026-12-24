@@ -1,3 +1,5 @@
+import { bare } from "./names.ts";
+
 /**
  * What to buy the same day, so that the money stays invested: the sector's fund in place of one company, and a fund on
  * a different index in place of a fund.
@@ -21,7 +23,7 @@ const abroad = { name: "Another overseas fund", ticker: "IEFA" };
 const emerging = { name: "Another emerging markets fund", ticker: "VWO" };
 const small = { name: "Another small company fund", ticker: "VB" };
 
-export const SWAPS: Readonly<Record<string, Swap>> = {
+export const SWAPS: Readonly<Record<string, Swap>> = bare({
   AAPL: technology,
   MSFT: software,
   ADBE: software,
@@ -68,4 +70,4 @@ export const SWAPS: Readonly<Record<string, Swap>> = {
   BND: bonds,
   SPTL: { name: "20-year Treasury fund", ticker: "TLT" },
   JNK: { name: "Another high-risk bond fund", ticker: "HYG" },
-};
+});

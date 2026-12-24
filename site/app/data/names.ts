@@ -4,7 +4,10 @@ const ABROAD = "overseas fund";
 const EMERGING = "emerging markets fund";
 const BONDS = "US bond fund";
 
-export const NAMES: Readonly<Record<string, string>> = {
+/** A list to look symbols up in. Without what every object carries, since a file can hold any word where a symbol should be. */
+export const bare = <T extends object>(list: T): T => Object.assign(Object.create(null) as T, list);
+
+export const NAMES: Readonly<Record<string, string>> = bare({
   VOO: "Vanguard S&P 500 fund",
   IVV: "iShares S&P 500 fund",
   SPYM: "S&P 500 fund",
@@ -44,7 +47,23 @@ export const NAMES: Readonly<Record<string, string>> = {
   FXNAX: `Fidelity ${BONDS}`,
   QQQ: "Nasdaq-100 fund",
   QQQM: "Nasdaq-100 fund",
-};
+  SPTM: "S&P 1500 fund",
+  VUG: "Fast-growing company fund",
+  SPYG: "S&P 500 growth fund",
+  IWF: "Russell 1000 growth fund",
+  MGK: "Largest growth company fund",
+  VTV: "Value company fund",
+  SPYV: "S&P 500 value fund",
+  SMH: "VanEck chip maker fund",
+  SOXX: "Chip maker fund",
+  XLC: "Media and phone company fund",
+  XLY: "Consumer spending fund",
+  XLP: "Everyday goods fund",
+  XLV: "Health care fund",
+  XLI: "Industrial company fund",
+  IWM: "Russell 2000 fund",
+  IJR: "iShares small company fund",
+});
 
 /** Funds that do the same job in a portfolio, under the fund that new money for that job goes into. */
 export const JOBS: Readonly<Record<string, readonly string[]>> = {
