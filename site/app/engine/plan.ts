@@ -214,7 +214,7 @@ function netWithin(base: Return, total: number, short: number, most: number): nu
 const shortPart = (short: number, long: number): number => Math.max(0, Math.min(short, short + long));
 
 /** A curve of straight pieces, to the dollar: its corners between two points, wherever they are. */
-function corners(curve: (at: number) => number, from: number, to: number): [at: number, value: number][] {
+export function corners(curve: (at: number) => number, from: number, to: number): [at: number, value: number][] {
   const known = new Map<number, number>();
   const at = (x: number) => known.get(x) ?? (known.set(x, curve(x)), known.get(x)!);
   const isStraight = (a: number, b: number) =>
@@ -228,12 +228,14 @@ function corners(curve: (at: number) => number, from: number, to: number): [at: 
     return [...between(a, middle), ...between(middle, b)];
   };
   const found: [number, number][] = [[from, at(from)], ...(to > from ? between(from, to) : [])];
-  // Pieces that go on in the same direction become one.
-  return found.filter(([x, y], i) => {
-    if (!i || i === found.length - 1) return true;
-    const [[before, low], [after, high]] = [found[i - 1], found[i + 1]];
-    return Math.abs(low + ((high - low) * (x - before)) / (after - before) - y) > 3;
-  });
+  // Pieces that go on in the same direction become one. Next to a corner the points are so close that the bend shows only from afar,
+  // so each is compared with the last one that was kept.
+  const kept: [number, number][] = [found[0]];
+  for (let i = 1; i < found.length; i++) {
+    const [[a, low], [x, y], next] = [kept.at(-1)!, found[i], found[i + 1]];
+    if (!next || Math.abs(low + ((next[1] - low) * (x - a)) / (next[0] - a) - y) > 3) kept.push(found[i]);
+  }
+  return kept;
 }
 /** The straight lines that a curve never crosses: all above it, or all below it. */
 function hull(points: readonly [number, number][], above: boolean): { slope: number; start: number }[] {
@@ -384,7 +386,7 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
   const prove = (lots: PlanInput["lots"], early: boolean, highest = Infinity) => {
     try {
       const { bound, loosest } = search(highs, { ...input, lots }, { early, proof: true });
-      return bound <= highest + 0.01 ? bound : loosest;
+      return bound <= highest + 100_00 ? Math.min(bound, highest) : loosest;
     } catch {
       return -Infinity;
     }
@@ -754,7 +756,9 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
                   const [best, bound] = [data.mip_primal_bound!, data.mip_dual_bound!];
                   // A large portfolio may stop early once the best answer so far is a good one.
                   const early = size > 100 && best - bound < GOOD * Math.abs(best) && (asked > ROUNDS || data.mip_total_lp_iterations! > work);
-                  if ((early || data.mip_total_lp_iterations! > longest || data.mip_node_count! > branches) && best < INF) interrupt();
+                  // Simplifying the model first can leave the solver searching for any answer at all, so then it soon starts again without.
+                  const spent = Math.max(Number(data.mip_total_lp_iterations) / longest, Number(data.mip_node_count) / branches);
+                  if (early || spent > (best < INF ? 1 : presolve === "off" ? 2 : 0.1)) interrupt();
                 },
               });
             } catch (e) {
@@ -792,10 +796,17 @@ function search(highs: Highs, input: PlanInput, { early = false, proof = false }
         let x = run();
         const loosest = solver.getObjectiveValue();
         // A sharper bound takes minutes for a large file and is hardly lower. The loosest model already allows every plan.
-        if (proof && size > 400) return { trades: trades(), score: loosest * unit, bound: loosest * unit, loosest: loosest * unit };
+        const plain: Found = { trades: trades(), score: loosest * unit, bound: loosest * unit, loosest: loosest * unit };
+        if (proof && size > 400) return plain;
         for (let bad = wrongIn(x); bad.some((v) => !enforced.has(v)); bad = wrongIn(x)) {
           enforce(bad);
-          x = run();
+          try {
+            x = run();
+          } catch (e) {
+            // A proof is still one without the choices the solver could not settle, only less sharp.
+            if (!proof) throw e;
+            return plain;
+          }
         }
         // Without a yes-or-no choice in it, the answer is its own bound.
         let score = enforced.size ? Math.max(loosest, Number(solver.info.get("mip_dual_bound"))) : loosest;

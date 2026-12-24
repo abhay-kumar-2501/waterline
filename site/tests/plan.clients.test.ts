@@ -5,7 +5,7 @@ import { start } from "../app/choices.ts";
 import { planFor, YEAR } from "../app/data/example.ts";
 import { day, iso, isTradingDay, WASH_DAYS, yearOf } from "../app/engine/dates.ts";
 import { sum } from "../app/engine/exact.ts";
-import { allAtOnce, atOnceIn, findPlan, isDone, planFrom, returnFor, worthIn, type Plan, type PlanInput, type Trade } from "../app/engine/plan.ts";
+import { allAtOnce, atOnceIn, corners, findPlan, isDone, planFrom, returnFor, worthIn, type Plan, type PlanInput, type Trade } from "../app/engine/plan.ts";
 import { priceToday } from "../app/engine/market.ts";
 import { groupOf } from "../app/engine/same.ts";
 import { taxReturn, type Return } from "../app/engine/tax.ts";
@@ -126,6 +126,20 @@ function dearestAtOnce(input: PlanInput): number {
 }
 
 describe("profits on what was bought within a year", () => {
+  it("are taxed along a line whose corners are all found", () => {
+    // Wages of $240,000 leave room for $197,000 more before the rate goes from 27.8% to 35.8%.
+    const alone = { ...YEAR, long: 0 };
+    const tax = (short: number) => taxReturn({ ...alone, short }).total - taxReturn(alone).total;
+    for (const end of [207_147_71, 900_000_00]) {
+      const found = corners(tax, 0, end);
+      expect(found.length).toBeLessThan(30);
+      for (let at = 0; at <= end; at += 1_234_56) {
+        const next = found.findIndex(([x]) => x >= at) || 1;
+        const [[a, low], [b, high]] = [found[next - 1], found[next]];
+        expect(Math.abs(low + ((high - low) * (at - a)) / (b - a) - tax(at))).toBeLessThan(50);
+      }
+    }
+  });
   const odd = (about: string) => oddCases().find((c) => c.about === about)!.input;
   it("are taken when their tax fits the limit", () => {
     const input = odd("a short-term profit that fits the limit");
