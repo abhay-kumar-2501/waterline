@@ -8,7 +8,7 @@
 import type { Highs, VariableType } from "highs";
 import { day, inWashWindow, longTermFrom, tradingDayFrom, WASH_DAYS, yearOf, type Day } from "./dates.ts";
 import { mulDiv, sum } from "./exact.ts";
-import { clearDay, type Lot, type Purchase } from "./lots.ts";
+import { byTerm, clearDay, sell, type Lot, type Purchase } from "./lots.ts";
 import { jobFund } from "../data/names.ts";
 import { DATES, isPriced, isStock, priceToday, TICKERS, worthOn } from "./market.ts";
 import { groupOf } from "./same.ts";
@@ -397,11 +397,17 @@ export function findPlan(highs: Highs, input: PlanInput): { trades: Trades; with
   const waiting = early ? prove(input.lots, false) : Infinity;
   const least = early ? prove(input.lots, true, waiting) : Infinity;
   const helps = least < waiting - 0.01;
-  let best = search(highs, input, { early: helps });
-  // The larger choice can lead the solver to a worse plan, but only one worse than the bound without it leaves room for that.
-  if (helps && best.score > waiting && input.lots.length + input.retirement.length <= 100) {
+  let best: Found | undefined;
+  try {
+    best = search(highs, input, { early: helps });
+  } catch (e) {
+    // In a large portfolio the larger choice can leave the solver without any answer in the time there is.
+    if (!helps) throw e;
+  }
+  // It can also lead to a worse plan, but only one worse than the bound without it leaves room for that.
+  if (!best || (helps && best.score > waiting && input.lots.length + input.retirement.length <= 100)) {
     const patient = search(highs, input);
-    if (patient.score < best.score) best = patient;
+    if (!best || patient.score < best.score) best = patient;
   }
   const bound = helps ? least : best.bound;
   // Purchases that were put together could also be sold one by one, and no plan that does so may beat the bound either.
@@ -1021,16 +1027,19 @@ function replay(input: PlanInput, trades: Trades): PlanYear[] {
 
 /**
  * The tax for moving everything on the first date: what the plan is measured against. To be fair to it, losing purchases
- * of a fund that could stay are swapped as well, because the plan uses those losses too.
+ * of a fund that could stay are swapped as well, because the plan uses those losses too. A loss that a recent purchase still
+ * blocks on that date does not count, and neither does one in the very thing that is bought.
  */
 export const allAtOnce = (input: PlanInput): number => atOnceIn(input).total - taxReturn(returnFor(input, firstYear(input))).total;
 
 /** This year's whole tax return if everything moves at once. */
 export function atOnceIn(input: PlanInput): Tax {
-  const gainOf = (l: Lot) => worthIn(input, l.ticker, l.shares) - l.cost;
-  const sold = input.lots.filter((l) => !(l.ticker in input.goal) && (!(jobOf(input, l.ticker) in input.goal) || gainOf(l) < 0));
+  const wanted = new Set(Object.keys(input.goal).map(groupOf));
+  const lots = input.lots.map((l) => ({ ...l, worth: worthIn(input, l.ticker, l.shares) }));
+  const leaves = lots.filter((l) => !(l.ticker in input.goal) && (!(jobOf(input, l.ticker) in input.goal) || (l.worth < l.cost && !wanted.has(groupOf(l.ticker)))));
+  const ids = new Set(leaves.flatMap((l) => l.of ?? [l]).map((l) => l.id));
   const base = returnFor(input, firstYear(input));
   const [on] = tradeDays(input);
-  const short = sum(sold.filter((l) => on < longTermFrom(l.bought)), gainOf);
-  return taxReturn({ ...base, short: base.short + short, long: base.long + sum(sold, gainOf) - short });
+  const { short, long } = byTerm(sell(leaves, on, input.recent.filter((p) => !ids.has(p.id))));
+  return taxReturn({ ...base, short: base.short + short, long: base.long + long });
 }

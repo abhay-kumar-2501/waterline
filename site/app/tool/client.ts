@@ -12,7 +12,7 @@ import { sum } from "../engine/exact.ts";
 import { FIRST, LAST } from "../engine/library.ts";
 import { worthOf, type Lot, type Purchase } from "../engine/lots.ts";
 import { DATES, DAYS, TODAY } from "../engine/market.ts";
-import { allAtOnce, tradeDays, type Move, type PlanInput } from "../engine/plan.ts";
+import { allAtOnce, gainWithin, returnFor, tradeDays, type Move, type PlanInput } from "../engine/plan.ts";
 import { groupOf } from "../engine/same.ts";
 import type { Return } from "../engine/tax.ts";
 import { findingsOf, type Findings } from "../privacy/findings.ts";
@@ -231,10 +231,20 @@ function together(input: PlanInput): PlanInput["lots"] {
   let found = pieces(small);
   const largest = Math.max(0, ...all.map((x) => x.worth));
   while (found.alone.length + found.groups.length > PIECES && small <= largest * PIECES) found = pieces((small *= 1.5));
+
+  // A group is sold whole, so one with more profit than a year has room for would never go. Its largest purchases are planned on
+  // their own instead, where a part can be sold, until the rest fits easily.
+  const room = Math.max(...days.map((on) => gainWithin(returnFor(input, yearOf(on)), input.limit))) / 3;
+  const { alone } = found;
+  const groups = found.groups.flatMap(([key, group]): typeof found.groups => {
+    const rest = sortBy(group, [(x) => x.worth]);
+    while (rest.length && alone.length < 2 * PIECES && sum(rest, (x) => x.worth - x.l.cost) > room) alone.push(rest.pop()!);
+    return rest.length ? [[key, rest]] : [];
+  });
   return [
     // Only whole shares can be sold in part, so less than one of something expensive goes as it is.
-    ...found.alone.map(({ l }) => (l.shares < 1000 ? { ...l, whole: true } : l)),
-    ...found.groups.map(([key, piece]) => ({
+    ...alone.map(({ l }) => (l.shares < 1000 ? { ...l, whole: true } : l)),
+    ...groups.map(([key, piece]) => ({
       id: `small ${key}`,
       ticker: piece[0].l.ticker,
       bought: Math.max(...piece.map((x) => x.l.bought)),

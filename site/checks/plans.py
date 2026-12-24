@@ -172,7 +172,7 @@ def whose(c, wrong):
     parts = {i: [0, 0, 0] for i in c.lots}
     single, together = {}, {}
     for i, lot in c.lots.items():
-        if not lot.get("whole"):
+        if lot.get("parts", 1) == 1:
             single.setdefault((lot["ticker"], lot["bought"], lot["shares"], lot["cost"]), []).append(i)
         else:
             together.setdefault(alike(lot["ticker"], c.is_losing(i), lot["bought"]), []).append(i)

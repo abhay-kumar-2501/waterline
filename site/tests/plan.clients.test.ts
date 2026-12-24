@@ -6,11 +6,12 @@ import { PENSION, planFor, YEAR } from "../app/data/example.ts";
 import { day, iso, isTradingDay, WASH_DAYS, yearOf } from "../app/engine/dates.ts";
 import { sum } from "../app/engine/exact.ts";
 import { allAtOnce, atOnceIn, corners, findPlan, isDone, planFrom, returnFor, worthIn, type Plan, type PlanInput, type Trade } from "../app/engine/plan.ts";
-import { priceToday } from "../app/engine/market.ts";
+import { priceToday, TICKERS } from "../app/engine/market.ts";
 import { groupOf } from "../app/engine/same.ts";
 import { taxReturn, type Return } from "../app/engine/tax.ts";
 import { generator } from "../app/random.ts";
-import { total } from "../app/tool/client.ts";
+import { readText } from "../app/privacy/read-file.ts";
+import { fromFile, planInput, startFor, total } from "../app/tool/client.ts";
 
 let highs: Awaited<ReturnType<typeof loadHighs>>;
 beforeAll(async () => void (highs = await loadHighs()));
@@ -86,8 +87,9 @@ describe("large holdings and large files", () => {
     expect(first.placed).toBeGreaterThan(0.5);
   });
   it.each([
-    ["300", largeFile(300, 30, generator(1)), 5_000],
-    ["5,000", largeFile(5_000, 40, generator(5)), 15_000],
+  // Two to six seconds on a computer with nothing else to do. The machine that runs the tests may be slower and busy.
+    ["300", largeFile(300, 30, generator(1)), 20_000],
+    ["5,000", largeFile(5_000, 40, generator(5)), 45_000],
   ])("plans %s purchases in seconds", (_, csv, most) => {
     const { client, input } = fileCase(csv);
     const started = performance.now();
@@ -233,5 +235,42 @@ describe("what the year brought before the plan", () => {
     const { carryLong } = taxReturn(input.year);
     expect(carryLong).toBe(27_000_00);
     expect(returnFor(input, 2024)).toMatchObject({ short: 0, long: 0, carriedLong: carryLong });
+  });
+});
+
+const HEAD = "Account Number,Account Name,Symbol,Quantity,Cost Basis,Date Acquired,Market Value\n";
+/** What the planner is asked about a file, with this much tax allowed in a year. */
+const asked = (rows: string, limit: number): PlanInput => {
+  const client = fromFile(readText(`Positions as of 12/22/2026\n${HEAD}${rows}`), "file", "Your file");
+  const work = startFor(client);
+  return planInput(client, { ...work, move: { ...work.move, limit } });
+};
+
+describe("moving everything at once", () => {
+  const apple = "1234-5678,Individual,AAPL,800,60000,03/01/2020,200000\n";
+  const nike = "1234-5678,Individual,NKE,500,90000,03/01/2022,40000\n";
+  it("gets nothing for a loss that a retirement account blocks into the next year", () => {
+    const bought = "8765-4321,Roth IRA,NKE,500,45000,12/10/2026,40000\n";
+    expect(allAtOnce(asked(apple + nike + bought, 5_000_00))).toBe(allAtOnce(asked(apple, 5_000_00)));
+    expect(allAtOnce(asked(apple + nike, 5_000_00))).toBeLessThan(allAtOnce(asked(apple, 5_000_00)));
+  });
+  it("gets nothing for a loss in a fund on the index that is bought the same day", () => {
+    const most = "1234-5678,Individual,VOO,500,200000,03/01/2020,300000\n";
+    const twin = "1234-5678,Individual,IVV,50,40000,03/01/2022,30000\n";
+    expect(allAtOnce(asked(apple + most + twin, 5_000_00))).toBe(allAtOnce(asked(apple + most, 5_000_00)));
+  });
+});
+
+describe("purchases that are put together", () => {
+  it("do not hide a large holding that no year has room for", () => {
+    const { whole } = generator(11);
+    const small = Array.from({ length: 300 }, (_, i) => {
+      const worth = whole(20_000, 90_000);
+      return `1234-5678,Individual,${TICKERS.filter((t) => t !== "NVDA")[i % 40]},100,${worth - whole(-9_000, 9_000)},0${whole(1, 9)}/15/202${whole(1, 5)},${worth}\n`;
+    }).join("");
+    const nvidia = [1, 2, 3].map((i) => `1234-5678,Individual,NVDA,7000,120000,0${i}/15/2020,1350000\n`).join("");
+    const input = asked(small + nvidia, 413_000_00);
+    expect(input.lots.filter((l) => l.ticker === "NVDA" && !l.whole)).toHaveLength(3);
+    expect(makePlan(input).years.at(-1)!.placed).toBeGreaterThan(0.99);
   });
 });
