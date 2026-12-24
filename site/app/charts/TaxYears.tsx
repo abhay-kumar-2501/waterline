@@ -14,6 +14,60 @@ import { ScaleBar } from "./ScaleBar.tsx";
 
 export const MOST = 100_000_00;
 
+/** For amounts that have no room to be written out. */
+const short = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumSignificantDigits: 3 });
+
+type Span = readonly [from: number, to: number];
+interface Labels {
+  base: number;
+  /** The height of the limit, and of the top of each year's bar. */
+  line: number;
+  bars: readonly number[];
+  /** Where each year's amount and the name of the limit start and end. */
+  amounts: readonly Span[];
+  name: Span;
+  /** The tax for doing it all at once: the top edge of its outline, and how far its words and the outline reach. */
+  once?: { edge: number; to: number; box: number };
+}
+
+/** From one line of text to the next. */
+const STEP = 17;
+const meet = (a: Span, b: Span, gap: number) => a[0] < b[1] + gap && b[0] < a[1] + gap;
+/** Whether a level line at this height would run through a text. */
+const runsThrough = (height: number, text: number) => height > text - 14 && height < text + 6;
+
+/**
+ * How high each text stands, so that no line runs through it and no two of them meet. Each starts right above what it
+ * names and moves up only as far as it has to. An amount can also move into its own bar, and the outline of a small tax
+ * makes way for the first one.
+ */
+export function placeLabels({ base, line, bars, amounts, name, once }: Labels): { once: number; name: number; amounts: { y: number; inside: boolean }[]; opens: boolean } {
+  const above = bars.map((bar) => Math.min(bar, Math.abs(bar - line) < 26 ? line : base) - 9);
+  const fits = bars.map((bar) => base - bar >= 28 && !runsThrough(line, bar + 20) && !(once && runsThrough(once.edge, bar + 20)));
+  const lowest = (heights: number[], isFree: (y: number) => boolean) => heights.sort((a, b) => b - a).find(isFree) ?? Math.min(...heights);
+
+  const inWay = (at: number, i: number) =>
+    once !== undefined && ((meet(amounts[i], [0, once.to], 6) && Math.abs(above[i] - at) < STEP) || (amounts[i][0] < once.box && runsThrough(once.edge, above[i])));
+  let onceAt = 0;
+  if (once) {
+    const first = once.edge - 9;
+    const heights = [first, line - 9, ...above.map((y) => y - STEP), Math.min(first, line - 9, ...above) - STEP].filter((y) => y <= first);
+    onceAt = lowest(heights, (at) => !runsThrough(line, at) && above.every((y, i) => !meet(amounts[i], [0, once.to], 6) || Math.abs(y - at) >= STEP || (fits[i] && at <= bars[i])));
+  }
+  const placed = above.map((y, i) => (fits[i] && inWay(onceAt, i) ? { y: bars[i] + 20, inside: true } : { y, inside: false }));
+
+  const beside = line - 9;
+  const others = [...placed.flatMap(({ y }, i) => (meet(amounts[i], name, 6) ? [y] : [])), ...(once && meet([0, once.to], name, 8) ? [onceAt] : [])];
+  const edge = once && name[0] < once.box ? once.edge : Infinity;
+  const nameWith = (gap: number) => {
+    const heights = [beside, edge - 9, ...others.map((y) => y - gap), Math.min(beside, edge - 9, ...others) - gap].filter((y) => y <= beside);
+    return lowest(heights, (at) => !runsThrough(edge, at) && others.every((y) => Math.abs(y - at) >= STEP));
+  };
+  // Three lines of text on top of each other have to stand closer, to stay under the name of the marker.
+  const roomy = nameWith(21);
+  return { once: onceAt, name: roomy < 32 ? nameWith(STEP) : roomy, amounts: placed, opens: once !== undefined && !placed[0].inside && runsThrough(once.edge, placed[0].y) };
+}
+
 interface TaxYearsProps {
   from: Day;
   plan: Plan;
@@ -55,12 +109,18 @@ export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLast
   const long = textWidth(name, 14);
   const nameEnds = stop > end - long - 8 && stop < end + 8 ? stop - 8 : end;
   // Many years on a small screen leave less room for each amount.
-  const [size, inset] = wide < textWidth("$10,000", 14) + 8 ? [12, 1] : [14, 6];
-  // An amount that reaches as far as the name sends it up a line, and so does the amount for doing it all at once.
-  const crowded = plan.years.some((p, i) => time.starts[i] + inset < nameEnds + 6 && time.starts[i] + inset + textWidth(dollars(p.added), size) > nameEnds - long - 6);
-  const [once, onceAt] = [`${dollars(atOnce)} all at once`, y(atOnce) - 9];
-  const beside = line - (crowded ? 30 : 9);
-  const nameAt = atOnce > 0 && nameEnds - long < textWidth(once, 14) + 8 && Math.abs(beside - onceAt) < 18 ? onceAt - 19 : beside;
+  const wants = (size: number) => Math.max(...plan.years.map((p) => textWidth(dollars(p.added), size)));
+  const [size, inset] = wide < Math.max(textWidth("$10,000", 14), wants(14)) + 8 ? [12, 1] : [14, 6];
+  const amounts = plan.years.map((p) => (wants(size) + inset + 2 > wide ? short.format(p.added / 100).replace("-", "\u2212") : dollars(p.added)));
+  const once = `${dollars(atOnce)} all at once`;
+  const at = placeLabels({
+    base,
+    line,
+    bars: taxes.map((t) => Math.min(base, y(t))),
+    amounts: amounts.map((text, i) => [time.starts[i] + inset, time.starts[i] + inset + textWidth(text, size)]),
+    name: [nameEnds - long, nameEnds],
+    once: atOnce > 0 ? { edge: y(atOnce), to: textWidth(once, 14), box: wide } : undefined,
+  });
 
   return (
     <div ref={ref}>
@@ -109,24 +169,21 @@ export function TaxYears({ from, plan, atOnce, limit, onLimit, lastWages, onLast
             <rect y={line - 14} width={width} height={28} fill="transparent" />
             <line x2={width} y1={line} y2={line} stroke={color.buoy} strokeWidth={2} />
             <path d={`M${width - 17} ${line}l12 -9h5v18h-5z`} fill={color.buoy} />
-            <text x={nameEnds} y={nameAt} textAnchor="end" fontSize={14} fontWeight={600} fill={color.buoy} stroke={color.paper} strokeWidth={4} paintOrder="stroke">
+            <text x={nameEnds} y={at.name} textAnchor="end" fontSize={14} fontWeight={600} fill={color.buoy} stroke={color.paper} strokeWidth={4} paintOrder="stroke">
               {name}
             </text>
           </g>
+          {at.opens && <rect x={inset - 4} y={y(atOnce) - 2} width={textWidth(amounts[0], size) + 8} height={4} fill={color.paper} />}
           {plan.years.map((p, i) => {
-            const bar = y(taxes[i]);
-            const above = Math.min(bar, Math.abs(bar - line) < 26 ? line : base) - 9;
-            // The first year's amount moves into its bar when the one for doing it all at once is in the way.
-            const inside = i === 0 && atOnce > 0 && Math.abs(above - onceAt) < 19;
-            if (inside && base - bar < 28) return null;
+            const { y, inside } = at.amounts[i];
             return (
-              <text key={p.year} x={time.starts[i] + inset} y={inside ? bar + 20 : above} fontSize={size} fontWeight={600} fill={color.ink} stroke={inside ? "none" : color.paper} strokeWidth={4} paintOrder="stroke" className="pointer-events-none">
-                {dollars(p.added)}
+              <text key={p.year} x={time.starts[i] + inset} y={y} fontSize={size} fontWeight={600} fill={color.ink} stroke={inside ? "none" : color.paper} strokeWidth={4} paintOrder="stroke" className="pointer-events-none">
+                {amounts[i]}
               </text>
             );
           })}
           {atOnce > 0 && (
-            <text x={0} y={onceAt} fontSize={14} fill={color.ink} stroke={color.paper} strokeWidth={4} paintOrder="stroke" className="pointer-events-none">
+            <text x={0} y={at.once} fontSize={14} fill={color.ink} stroke={color.paper} strokeWidth={4} paintOrder="stroke" className="pointer-events-none">
               <tspan fontWeight={640}>{dollars(atOnce)}</tspan> all at once
             </text>
           )}

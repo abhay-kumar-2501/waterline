@@ -58,45 +58,49 @@ export function Trades({ year }: { year: PlanYear }) {
   if (!sales.length && !buys.length) return null;
   const [low, high] = [Math.min(0, ...sales.map((r) => r.gain ?? 0)), Math.max(0, ...sales.map((r) => r.gain ?? 0))];
   return (
-    <div className="mt-10 grid items-start gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <Table<Row>
-        rows={sales}
-        keyOf={(r) => r.id}
-        columns={[
-          {
-            head: "Sell",
-            className: "sm:w-[150px] lg:w-[214px]",
-            cell: (r) => (
-              <>
-                {r.name}
-                <span className="block text-tiny text-slate sm:hidden">{r.which}</span>
-              </>
-            ),
-          },
-          { head: "Shares, by purchase", wide: true, cell: (r) => r.which },
-          { head: "Worth", right: true, cell: (r) => dollars(r.value) },
-          { head: "Profit or loss", right: true, className: "sm:whitespace-nowrap", cell: (r) => (r.gain === undefined ? <span className="text-slate">not taxed</span> : dollars(r.gain)) },
-          { head: <span className="sr-only">The same as a bar</span>, wide: true, className: "w-[104px]", cell: (r) => r.gain !== undefined && <Bar gain={r.gain} low={low} high={high} /> },
-        ]}
-        foot={
-          <tr className="align-baseline font-semibold">
-            <td className="py-2.5">Total</td>
-            <td className="hidden sm:table-cell" />
-            <td className="py-2.5 pr-4 text-right tabular-nums">{dollars(sum(sales, (r) => r.value))}</td>
-            <td className="py-2.5 text-right tabular-nums sm:pr-4">{dollars(sum(sales, (r) => r.gain ?? 0))}</td>
-            <td className="hidden sm:table-cell" />
-          </tr>
-        }
-      />
-      <Table<Row>
-        rows={buys}
-        keyOf={(r) => r.id}
-        columns={[
-          { head: "Buy", cell: (r) => r.name },
-          { head: "Shares", right: true, cell: (r) => r.which },
-          { head: "Worth", right: true, cell: (r) => dollars(r.value) },
-        ]}
-      />
+    <div className={`mt-10 grid items-start gap-x-16 gap-y-10 ${sales.length ? "lg:grid-cols-[minmax(0,1fr)_340px]" : "lg:grid-cols-[340px]"}`}>
+      {sales.length > 0 && (
+        <Table<Row>
+          rows={sales}
+          keyOf={(r) => r.id}
+          columns={[
+            {
+              head: "Sell",
+              className: "sm:w-[150px] lg:w-[214px]",
+              cell: (r) => (
+                <>
+                  {r.name}
+                  <span className="block text-tiny text-slate sm:hidden">{r.which}</span>
+                </>
+              ),
+            },
+            { head: "Shares, by purchase", wide: true, cell: (r) => r.which },
+            { head: "Worth", right: true, cell: (r) => dollars(r.value) },
+            { head: "Profit or loss", right: true, className: "sm:whitespace-nowrap", cell: (r) => (r.gain === undefined ? <span className="text-slate">not taxed</span> : dollars(r.gain)) },
+            { head: <span className="sr-only">The same as a bar</span>, wide: true, className: "w-[104px]", cell: (r) => r.gain !== undefined && <Bar gain={r.gain} low={low} high={high} /> },
+          ]}
+          foot={
+            <tr className="align-baseline font-semibold">
+              <td className="py-2.5">Total</td>
+              <td className="hidden sm:table-cell" />
+              <td className="py-2.5 pr-4 text-right tabular-nums">{dollars(sum(sales, (r) => r.value))}</td>
+              <td className="py-2.5 text-right tabular-nums sm:pr-4">{dollars(sum(sales, (r) => r.gain ?? 0))}</td>
+              <td className="hidden sm:table-cell" />
+            </tr>
+          }
+        />
+      )}
+      {buys.length > 0 && (
+        <Table<Row>
+          rows={buys}
+          keyOf={(r) => r.id}
+          columns={[
+            { head: "Buy", cell: (r) => r.name },
+            { head: "Shares", right: true, cell: (r) => r.which },
+            { head: "Worth", right: true, cell: (r) => dollars(r.value) },
+          ]}
+        />
+      )}
     </div>
   );
 }

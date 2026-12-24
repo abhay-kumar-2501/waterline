@@ -59,8 +59,12 @@ function Planned({ wanted }: { wanted: PlanInput }) {
   // Nothing in a retirement account is taxed, so with only those there is no tax to limit.
   const taxed = wanted.lots.length > 0;
   const most = Math.max(2_000_00, roundUp(Math.max(atOnce, move.limit)));
-  const waiting = `transition-opacity ${busy ? "opacity-50" : ""}`;
-  const status = busy ? "Solving. A large portfolio can take a few seconds." : error ? `${reason(error)}${plan ? " What you see is the last plan that worked." : ""}` : "";
+  // A plan for the choices before these is still worth seeing, but never as the answer to these.
+  const old = busy || error !== undefined;
+  const waiting = `transition-opacity ${old ? "opacity-50" : ""}`;
+  const status = busy
+    ? plan ? "Working out a new plan. Until it is there, you see the one before." : "The solver weighs every purchase, account and date together."
+    : error ? `${reason(error)}${plan ? " What you see is the plan from before." : ""}` : "";
   // Next to the chart it would push the chart away from under the pointer.
   const said = (
     <p className={`min-h-[22px] text-small text-slate sm:max-lg:col-span-2 ${plan ? "mt-4" : ""}`} role="status">
@@ -69,7 +73,7 @@ function Planned({ wanted }: { wanted: PlanInput }) {
   );
 
   return (
-    <Bench place="tool-plan" answer={plan ? answer(input, plan, atOnce) : error ? "No plan was found" : "Working out the plan"}>
+    <Bench place="tool-plan" answer={error ? noPlan(error) : plan ? <span className={waiting}>{answer(input, plan, atOnce)}</span> : "Working out the plan"}>
       <Work
         fields={
           <>
@@ -127,7 +131,10 @@ function Planned({ wanted }: { wanted: PlanInput }) {
           </div>
           {plan.years.some(moves) && (
             <Part title="Every trade">
-              <Take name="plan" rows={orders(plan)} />
+              {/* Nobody should take away trades that belong to other choices. */}
+              <div className={old ? "invisible" : ""}>
+                <Take name="plan" rows={orders(plan)} />
+              </div>
               {plan.years.map((y) => (
                 <section key={y.year} className="mt-9 first-of-type:mt-6">
                   <h3 className="font-semibold">
@@ -152,7 +159,9 @@ function Planned({ wanted }: { wanted: PlanInput }) {
 }
 
 /** What the solver says about itself is only of use when it could not start. */
-const reason = (error: string) => (/could not start/.test(error) ? error : "The solver found no plan for these choices. Another limit or another last year often helps.");
+const isAway = (error: string) => /could not start/.test(error);
+const noPlan = (error: string) => (isAway(error) ? "No plan could be worked out" : "No plan was found for these choices");
+const reason = (error: string) => (isAway(error) ? error : "Another limit or another last year may help.");
 
 /** What the colors in the picture stand for, as far as this client has them. */
 function Key({ input, plan }: { input: PlanInput; plan: Solved }) {
