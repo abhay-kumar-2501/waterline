@@ -12,7 +12,7 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "data": "node scripts/build-data.ts && npm run plan",
-    "tickers": "uv run --project .. python scripts/tickers.py",
+    "tickers": "uv run --no-project --with duckdb python scripts/tickers.py",
     "plan": "node scripts/build-plan.ts",
     "plans": "node scripts/build-plans.ts",
     "check": "node checks/compare.ts",
